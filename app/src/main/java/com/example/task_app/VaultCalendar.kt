@@ -103,7 +103,7 @@ private fun CalendarMonthHeader(pagerState: PagerState, busy: Boolean) {
         Text(
             text = stringResource(R.string.vault_calendar_month, month.year, month.monthValue),
             modifier = Modifier.weight(1f).semantics { heading() },
-            style = MaterialTheme.typography.titleLarge,
+            style = MaterialTheme.typography.titleMedium,
             textAlign = TextAlign.Center,
         )
         IconButton(
