@@ -3,19 +3,19 @@ package com.example.task_app
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
-import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.res.stringResource
@@ -35,24 +35,20 @@ internal fun VaultEditor(path: String?, reset: Int, note: Note?, loading: Boolea
         Modifier.fillMaxSize().padding(horizontal = 16.dp),
         verticalArrangement = Arrangement.spacedBy(8.dp),
     ) {
-        if (hasNote) {
-            Row(
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(8.dp),
-            ) {
-                EditorStatus(note, hasEdit = edit != null, modifier = Modifier.weight(1f))
-                if (edit != null) {
-                    Button(onClick = model::save, enabled = !model.busy) {
-                        Text(stringResource(if (model.busy) R.string.vault_saving else R.string.vault_save))
-                    }
-                }
-            }
+        // The status row keeps its height even while the note loads, so the editor is not pushed
+        // down when "同期済み" appears.
+        if (path != null) {
+            EditorStatus(
+                note, hasEdit = edit != null, saveError = model.saveError,
+                modifier = Modifier.heightIn(min = ButtonDefaults.MinHeight),
+            )
         }
         Box(Modifier.weight(1f).fillMaxWidth()) {
             CodeMirrorEditor(
                 document = document,
                 note = note,
                 edit = edit,
+                savedNote = model.savedNote,
                 onEdit = model::edit,
                 // Keep the last rendered note on screen while the next one loads.
                 hidden = path == null || conflict != null || removed,
@@ -75,11 +71,12 @@ internal fun VaultEditor(path: String?, reset: Int, note: Note?, loading: Boolea
 }
 
 @Composable
-private fun EditorStatus(note: Note?, hasEdit: Boolean, modifier: Modifier) {
+private fun EditorStatus(note: Note?, hasEdit: Boolean, saveError: Int?, modifier: Modifier) {
     val colors = MaterialTheme.colorScheme
     Column(modifier, verticalArrangement = Arrangement.spacedBy(4.dp)) {
         val statusLabel = when {
-            hasEdit -> R.string.vault_edit_unsaved
+            saveError != null -> saveError
+            hasEdit -> R.string.vault_autosave_pending
             note != null -> noteStatusLabel(note.issue, note.draft != null)
             else -> null
         }
@@ -87,7 +84,7 @@ private fun EditorStatus(note: Note?, hasEdit: Boolean, modifier: Modifier) {
             Text(
                 stringResource(statusLabel),
                 style = MaterialTheme.typography.labelLarge,
-                color = if (!hasEdit && note?.issue != null) colors.error else colors.primary,
+                color = if (saveError != null || (!hasEdit && note?.issue != null)) colors.error else colors.primary,
             )
         }
         when (note?.issue) {

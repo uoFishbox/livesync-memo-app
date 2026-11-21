@@ -1,29 +1,39 @@
 package com.example.task_app
 
 import android.app.Application
+import android.os.SystemClock
+import android.util.Log
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import java.time.LocalDate
+import kotlin.time.Duration.Companion.milliseconds
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.channels.Channel
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.receiveAsFlow
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 
-internal data class NoteEdit(
-    val path: String,
-    val body: String,
-    val baseBody: String?,
-    val baseRevision: String?,
-    val sourceDraft: String?,
-)
+private const val AUTOSAVE_DELAY_MS = 500L
+private const val AUTOSAVE_MAX_DELAY_MS = 2_000L
+
+internal data class NoteEdit(val path: String, val body: String, val source: Note?)
 
 internal class VaultViewModel(application: Application) : AndroidViewModel(application) {
     private val sync = VaultSync.get(application)
     val repository = sync.repository
+    private val localSave = Mutex()
+    private val uploadRequests = Channel<Unit>(Channel.CONFLATED)
+    private var saveTimer: Job? = null
+    private var editStartedAt: Long? = null
 
     var connection by mutableStateOf<VaultConnection?>(null)
         private set
@@ -33,6 +43,11 @@ internal class VaultViewModel(application: Application) : AndroidViewModel(appli
         private set
     var edit by mutableStateOf<NoteEdit?>(null)
         private set
+    var savedNote by mutableStateOf<Note?>(null)
+        private set
+    var saveError by mutableStateOf<Int?>(null)
+        private set
+    private var lastSaveSource: Note? = null
     var busy by mutableStateOf(false)
         private set
     var error by mutableStateOf<String?>(null)
@@ -42,15 +57,26 @@ internal class VaultViewModel(application: Application) : AndroidViewModel(appli
 
     init {
         viewModelScope.launch {
+            uploadRequests.receiveAsFlow().collect {
+                try {
+                    sync.flush()
+                } catch (failure: CancellationException) {
+                    throw failure
+                } catch (_: Exception) {
+                    // The sync card reports failures and the Room draft remains queued.
+                }
+            }
+        }
+        viewModelScope.launch {
             try {
                 connection = withContext(Dispatchers.IO) { sync.settings.read() }
-                if (connection != null) sync.scheduleUpload()
             } catch (failure: Exception) {
                 if (failure is CancellationException) throw failure
                 error = "接続設定を読み込めませんでした。"
             } finally {
                 loading = false
             }
+            if (connection != null) scheduleUpload()
         }
     }
 
@@ -79,13 +105,15 @@ internal class VaultViewModel(application: Application) : AndroidViewModel(appli
         lastRemoteCheckAt = null
         connection = selected
         endpointSettings = false
-        edit = null
+        savedNote = null
         upload()
     }
 
     fun discardEdit() {
+        saveTimer?.cancel()
+        editStartedAt = null
         edit = null
-        error = null
+        saveError = null
     }
 
     fun createDailyNote(date: LocalDate) {
@@ -99,29 +127,83 @@ internal class VaultViewModel(application: Application) : AndroidViewModel(appli
     fun edit(note: Note?, path: String, body: String) {
         val current = edit
         if (current != null && current.path != path) return
-        edit = current?.copy(body = body) ?: NoteEdit(
-            path = path,
-            body = body,
-            baseBody = if (note?.draft != null) note.baseBody else note?.remoteBody,
-            baseRevision = if (note?.draft != null) note.baseRevision else note?.remoteRevision,
-            sourceDraft = note?.draft,
-        )
+        val source = savedNote?.takeIf { it.path == path && note == lastSaveSource } ?: note
+        edit = current?.copy(body = body) ?: NoteEdit(path, body, source)
+        saveError = null
+
+        val now = SystemClock.elapsedRealtime()
+        val startedAt = editStartedAt ?: now.also { editStartedAt = it }
+        val wait = minOf(AUTOSAVE_DELAY_MS, (startedAt + AUTOSAVE_MAX_DELAY_MS - now).coerceAtLeast(0L))
+        saveTimer?.cancel()
+        saveTimer = viewModelScope.launch {
+            delay(wait.coerceAtLeast(1L).milliseconds)
+            saveTimer = null
+            persistEdit()
+        }
     }
 
-    fun save() {
-        val connection = connection ?: return
-        val draft = edit ?: return
-        if (!draft.body.fitsVaultLimit()) {
-            error = "ノートは UTF-8 で 256 KiB まで保存できます。"
+    fun flushEdit() {
+        if (edit == null) return
+        viewModelScope.launch { persistAllEdits() }
+    }
+
+    fun leaveEditor(onSaved: () -> Unit, onFailure: () -> Unit) {
+        if (busy) return
+        if (edit == null) {
+            onSaved()
             return
         }
-        perform("下書きを端末に保存できませんでした。") {
-            repository.save(
-                connection, draft.path, draft.body, draft.baseBody, draft.baseRevision, draft.sourceDraft,
-            )
-            if (edit === draft) edit = null
-            upload()
+        busy = true
+        viewModelScope.launch {
+            val saved = try {
+                persistAllEdits()
+            } finally {
+                busy = false
+            }
+            if (saved) onSaved() else onFailure()
         }
+    }
+
+    private suspend fun persistAllEdits(): Boolean {
+        while (edit != null) {
+            saveTimer?.cancel()
+            saveTimer = null
+            if (!persistEdit()) return false
+        }
+        return true
+    }
+
+    private suspend fun persistEdit(): Boolean = localSave.withLock {
+        val draft = edit ?: return@withLock true
+        val connection = connection ?: return@withLock false
+        editStartedAt = null
+        if (!draft.body.fitsVaultLimit()) {
+            saveError = R.string.vault_note_size_error
+            return@withLock false
+        }
+
+        val saved = try {
+            repository.save(connection, draft.path, draft.body, draft.source)
+        } catch (failure: CancellationException) {
+            throw failure
+        } catch (_: Exception) {
+            saveError = R.string.vault_autosave_error
+            return@withLock false
+        }
+
+        if (saved != null) {
+            lastSaveSource = draft.source
+            savedNote = saved
+        }
+        val latest = edit
+        edit = if (latest === draft || latest?.body == draft.body) {
+            null
+        } else {
+            latest?.copy(source = saved ?: draft.source)
+        }
+        saveError = null
+        if (saved != null) upload()
+        true
     }
 
     fun resolve(note: Note, keepDraft: Boolean) {
@@ -149,20 +231,22 @@ internal class VaultViewModel(application: Application) : AndroidViewModel(appli
     }
 
     fun flush() {
-        viewModelScope.launch {
-            try {
-                sync.flush()
-            } catch (error: CancellationException) {
-                throw error
-            } catch (_: Exception) {
-                // The sync card reports the failure and the Room draft stays queued.
-            }
-        }
+        uploadRequests.trySend(Unit)
     }
 
-    private fun upload() {
-        sync.scheduleUpload()
+    private suspend fun upload() {
+        scheduleUpload()
         flush()
+    }
+
+    private suspend fun scheduleUpload() {
+        try {
+            sync.scheduleUpload()
+        } catch (failure: CancellationException) {
+            throw failure
+        } catch (failure: Exception) {
+            Log.w("VaultSync", "Could not schedule background upload", failure)
+        }
     }
 
     private fun perform(message: String, action: suspend () -> Unit) {

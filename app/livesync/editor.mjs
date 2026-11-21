@@ -56,6 +56,7 @@ function show(body, dark) {
 window.NoteEditor = {
     sync(id, session, storedBody, editedBody, savedBody, dark) {
         let body = editedBody ?? storedBody
+        let usedSavedBody = false
         if (displayedSession !== session) {
             show(body, dark)
             baseline = storedBody
@@ -63,17 +64,20 @@ window.NoteEditor = {
             const current = bodyOf(view.state)
             if (current !== baseline && current !== body && current !== savedBody) {
                 // Keep local input that arrived before Android received its change event.
-                NativeNoteEditor.onSync(id, false)
+                NativeNoteEditor.onSync(id, false, false)
                 return
             }
             // Room may still expose the previous body immediately after the save completes.
-            if (current === savedBody && body === baseline) body = current
+            if (current === savedBody && body === baseline && body !== current) {
+                body = current
+                usedSavedBody = true
+            }
             if (current !== body) show(body, dark)
             baseline = body
         }
         displayedId = id
         displayedSession = session
-        NativeNoteEditor.onSync(id, true)
+        NativeNoteEditor.onSync(id, true, usedSavedBody)
     },
 }
 

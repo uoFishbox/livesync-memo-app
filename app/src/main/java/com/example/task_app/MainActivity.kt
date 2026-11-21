@@ -27,6 +27,11 @@ import com.example.task_app.ui.theme.TaskappTheme
 class MainActivity : ComponentActivity() {
     private val model: VaultViewModel by viewModels()
 
+    override fun onStop() {
+        model.flushEdit()
+        super.onStop()
+    }
+
     override fun onCreate(savedInstanceState: Bundle?) {
         val startedAt = SystemClock.elapsedRealtime()
         super.onCreate(savedInstanceState)
@@ -42,7 +47,7 @@ class MainActivity : ComponentActivity() {
                     model.loading -> VaultLoadingScreen(model.error)
                     connection == null || model.endpointSettings -> VaultSettingsScreen(model)
                     else -> key(connection.scope, connection.directory) {
-                        VaultScreen(model, connection, lifecycle, screenState) { status ->
+                        VaultScreen(model, connection, lifecycle, screenState, onExit = ::finish) { status ->
                             if (debug && (status == RemoteSyncStatus.Listing || status == RemoteSyncStatus.Current)) {
                                 val elapsed = SystemClock.elapsedRealtime() - startedAt
                                 if (!loggedReachable) {
@@ -70,6 +75,7 @@ private fun VaultScreen(
     connection: VaultConnection,
     lifecycle: Lifecycle,
     screenState: SaveableStateHolder,
+    onExit: () -> Unit,
     onStatus: (RemoteSyncStatus) -> Unit,
 ) {
 
@@ -134,7 +140,9 @@ private fun VaultScreen(
                 }
                 VaultEditor(path, reset, editorNote?.note, editorNote?.loading == true, model)
             },
+            onLeave = model::leaveEditor,
             onDiscard = model::discardEdit,
+            onExit = onExit,
             onCreate = model::createDailyNote,
             onSettings = { model.showSettings(true) },
         )

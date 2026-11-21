@@ -7,6 +7,7 @@ import java.time.format.DateTimeParseException
 import java.util.UUID
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.distinctUntilChanged
@@ -76,6 +77,7 @@ internal suspend fun startRemoteSync(
 internal class NoteRepository(private val database: NoteDatabase, private val client: VaultClient) {
     private val dao = database.notes()
     private val network = Mutex()
+    private var uploading: Note? = null // Accessed inside Room transactions.
 
     fun observeOverview(connection: VaultConnection) =
         dao.observeSummaries(connection.scope, connection.directoryPrefix)
@@ -95,25 +97,15 @@ internal class NoteRepository(private val database: NoteDatabase, private val cl
         connection: VaultConnection,
         path: String,
         body: String,
-        baseBody: String?,
-        baseRevision: String?,
-        sourceDraft: String?,
-    ) {
+        source: Note?,
+    ): Note? {
         require(connection.includes(path))
+        if (body == source?.body) return null
         val scope = connection.scope
-        database.withTransaction {
+        return database.withTransaction {
             val current = dao.find(scope, path) ?: Note(scope, path)
-            val sourceAccepted = sourceDraft != null && sourceDraft == current.remoteBody
-            dao.save(
-                current.copy(
-                    baseBody = if (sourceAccepted) current.remoteBody else baseBody,
-                    baseRevision = if (sourceAccepted) current.remoteRevision else baseRevision,
-                    draft = body,
-                    sourceDraft = sourceDraft,
-                    draftId = UUID.randomUUID().toString(),
-                    issue = null,
-                ),
-            )
+            val inFlight = uploading?.takeIf { it.scope == scope && it.path == path }
+            current.stageDraft(body, source, inFlight).also { dao.save(it) }
         }
     }
 
@@ -281,8 +273,22 @@ internal class NoteRepository(private val database: NoteDatabase, private val cl
     }
 
     private suspend fun upload(connection: VaultConnection, queued: Note) {
-        var pending = dao.find(queued.scope, queued.path) ?: return
-        if (pending.draftId != queued.draftId || pending.issue != null) return
+        try {
+            val pending = database.withTransaction {
+                dao.find(queued.scope, queued.path)
+                    ?.takeIf { it.draftId == queued.draftId && it.issue == null }
+                    ?.also { uploading = it }
+            } ?: return
+            uploadDraft(connection, pending)
+        } finally {
+            withContext(NonCancellable) {
+                database.withTransaction { uploading = null }
+            }
+        }
+    }
+
+    private suspend fun uploadDraft(connection: VaultConnection, first: Note) {
+        var pending = first
         repeat(2) {
             val body = pending.draft ?: return
             val version = try {
@@ -322,7 +328,7 @@ internal class NoteRepository(private val database: NoteDatabase, private val cl
                         draft = merged ?: current.draft,
                         baseBody = if (merged == null) current.baseBody else latest?.body,
                         baseRevision = if (merged == null) current.baseRevision else latest?.revision,
-                    )
+                    ).also { if (merged != null) uploading = it }
                 }
                 pending = updated ?: return
                 if (merged == null) return
@@ -337,20 +343,7 @@ internal class NoteRepository(private val database: NoteDatabase, private val cl
     private suspend fun accept(pending: Note, body: String, version: RemoteRevision) {
         database.withTransaction {
             val current = dao.find(pending.scope, pending.path) ?: return@withTransaction
-            var updated = current.copy(
-                remoteBody = body,
-                remoteRevision = version.revision,
-                remoteDocumentId = version.documentId,
-            )
-            if (current.draftId == pending.draftId) {
-                updated = updated.withoutDraft()
-            } else if (
-                current.draftId != null && current.issue == null &&
-                current.sourceDraft == body
-            ) {
-                updated = updated.copy(baseBody = body, baseRevision = version.revision)
-            }
-            dao.save(updated)
+            dao.save(current.acceptUpload(pending, body, version))
         }
     }
 
@@ -374,7 +367,50 @@ internal class NoteRepository(private val database: NoteDatabase, private val cl
         }
     }
 
-    private fun Note.withoutDraft() = copy(
-        baseBody = null, baseRevision = null, draft = null, draftId = null, sourceDraft = null, issue = null,
+}
+
+internal fun Note.stageDraft(body: String, source: Note?, uploading: Note?): Note {
+    val sourceDraft = source?.draft
+    val followsCurrent = source?.draftId != null && source.draftId == draftId && sourceDraft == draft
+    val sourceAccepted = sourceDraft != null && sourceDraft == remoteBody
+    // Several local saves can supersede the same in-flight upload.
+    val ancestor = if (followsCurrent && uploading != null && draftId != uploading.draftId &&
+        this.sourceDraft == uploading.draft
+    ) this.sourceDraft else sourceDraft
+    return copy(
+        baseBody = when {
+            followsCurrent -> baseBody
+            sourceAccepted -> remoteBody
+            sourceDraft == null -> source?.remoteBody
+            else -> source.baseBody
+        },
+        baseRevision = when {
+            followsCurrent -> baseRevision
+            sourceAccepted -> remoteRevision
+            sourceDraft == null -> source?.remoteRevision
+            else -> source.baseRevision
+        },
+        draft = body,
+        sourceDraft = ancestor,
+        draftId = UUID.randomUUID().toString(),
+        issue = null,
     )
 }
+
+internal fun Note.acceptUpload(pending: Note, body: String, version: RemoteRevision): Note {
+    val accepted = copy(remoteBody = body, remoteRevision = version.revision, remoteDocumentId = version.documentId)
+    if (draftId == pending.draftId) return accepted.withoutDraft()
+    val ancestor = sourceDraft ?: return accepted
+    if (draft == null || issue != null || ancestor != pending.draft) return accepted
+
+    val merged = mergeMarkdown(ancestor, draft, body)?.takeIf { it.fitsVaultLimit() }
+    return when (merged) {
+        body -> accepted.withoutDraft()
+        null -> accepted.copy(baseBody = ancestor, issue = CONFLICT)
+        else -> accepted.copy(baseBody = body, baseRevision = version.revision, draft = merged)
+    }
+}
+
+private fun Note.withoutDraft() = copy(
+    baseBody = null, baseRevision = null, draft = null, draftId = null, sourceDraft = null, issue = null,
+)

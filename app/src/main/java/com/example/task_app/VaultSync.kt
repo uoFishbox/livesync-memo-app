@@ -7,15 +7,21 @@ import androidx.work.CoroutineWorker
 import androidx.work.ExistingWorkPolicy
 import androidx.work.NetworkType
 import androidx.work.OneTimeWorkRequestBuilder
+import androidx.work.WorkInfo
 import androidx.work.WorkManager
+import androidx.work.WorkQuery
+import androidx.work.await
 import androidx.work.WorkerParameters
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
+
+private const val UPLOAD_WORK = "vault-upload"
 
 internal class VaultSync private constructor(context: Context) {
     val settings = VaultSettings(context)
@@ -28,6 +34,7 @@ internal class VaultSync private constructor(context: Context) {
     )
     private val work = WorkManager.getInstance(context)
     private val activeConnection = Mutex()
+    private val uploadScheduling = Mutex()
     private val uploadState = MutableStateFlow<Pair<String, UploadSyncStatus>?>(null)
 
     fun uploadStatus(connection: VaultConnection) = uploadState.map { update ->
@@ -56,11 +63,19 @@ internal class VaultSync private constructor(context: Context) {
         }
     }
 
-    fun scheduleUpload() {
-        val request = OneTimeWorkRequestBuilder<VaultUploadWorker>()
-            .setConstraints(Constraints.Builder().setRequiredNetworkType(NetworkType.CONNECTED).build())
-            .build()
-        work.enqueueUniqueWork("vault-upload", ExistingWorkPolicy.APPEND_OR_REPLACE, request)
+    suspend fun scheduleUpload() {
+        uploadScheduling.withLock {
+            val waiting = WorkQuery.Builder.fromUniqueWorkNames(listOf(UPLOAD_WORK))
+                .addStates(listOf(WorkInfo.State.ENQUEUED, WorkInfo.State.BLOCKED))
+                .build()
+            // An enqueued worker will read the drafts after this commit. A running one may
+            // already have read them, so keep one follow-up available in that case.
+            if (work.getWorkInfosFlow(waiting).first().isNotEmpty()) return
+            val request = OneTimeWorkRequestBuilder<VaultUploadWorker>()
+                .setConstraints(Constraints.Builder().setRequiredNetworkType(NetworkType.CONNECTED).build())
+                .build()
+            work.enqueueUniqueWork(UPLOAD_WORK, ExistingWorkPolicy.APPEND_OR_REPLACE, request).await()
+        }
     }
 
     companion object {

@@ -35,6 +35,7 @@ internal fun CodeMirrorEditor(
     document: EditorDocument?,
     note: Note?,
     edit: NoteEdit?,
+    savedNote: Note?,
     onEdit: (Note?, String, String) -> Unit,
     modifier: Modifier = Modifier,
     // Hides the WebView when no note may be shown, without destroying its state.
@@ -57,7 +58,7 @@ internal fun CodeMirrorEditor(
             ) { failed = true }.apply { setBackgroundColor(background) }
         },
         onRelease = NoteEditorWebView::release,
-        update = { it.show(document, note, edit, hidden) },
+        update = { it.show(document, note, edit, savedNote, hidden) },
     )
 }
 
@@ -73,6 +74,7 @@ private class NoteEditorWebView(
         val session: Int,
         val document: EditorDocument,
         val note: Note?,
+        val saved: Note?,
     )
 
     private enum class PageState { Loading, Ready, Failed }
@@ -89,7 +91,8 @@ private class NoteEditorWebView(
     private var displayed: Snapshot? = null
     private var version = 0
     private val pending = mutableMapOf<Int, Snapshot>()
-    private var savedBody: String? = null
+    private var lastSave: Note? = null
+    private var saved: Note? = null
     private var hidden = false
 
     init {
@@ -134,14 +137,17 @@ private class NoteEditorWebView(
         return handled
     }
 
-    fun show(document: EditorDocument?, note: Note?, edit: NoteEdit?, hidden: Boolean) {
+    fun show(document: EditorDocument?, note: Note?, edit: NoteEdit?, savedNote: Note?, hidden: Boolean) {
         this.hidden = hidden
         if (requestedDocument != document) {
             offered = null
-            savedBody = null
-        } else if (requestedEdit != null && edit == null) {
-            savedBody = requestedEdit?.body
+            saved = null
+        } else if (savedNote != lastSave && savedNote?.path == document?.path) {
+            saved = savedNote
+            // The next change can arrive while Room or the WebView is still acknowledging the save.
+            displayed = displayed?.let { if (it.document == document) it.copy(note = savedNote) else it }
         }
+        lastSave = savedNote
         requestedDocument = document
         requestedNote = note
         requestedEdit = edit
@@ -154,20 +160,20 @@ private class NoteEditorWebView(
         val document = requestedDocument ?: return
         val note = requestedNote
         val edit = requestedEdit
-        val saved = savedBody
+        val saved = this.saved
         val previous = offered
         if (previous != null && (edit != null || (previous.note == note && saved == null))) return
         val id = ++version
         val session = previous?.session ?: id
-        val snapshot = Snapshot(id, session, document, note)
+        val snapshot = Snapshot(id, session, document, note, saved)
         offered = snapshot
-        savedBody = null
+        this.saved = null
         pending[id] = snapshot
         val stored = note?.body.orEmpty()
         val edited = edit?.body?.takeUnless { it == stored }
         evaluateJavascript(
             "NoteEditor.sync($id,$session,${JSONObject.quote(stored)},${edited?.let(JSONObject::quote) ?: "null"}," +
-                "${saved?.let(JSONObject::quote) ?: "null"},$dark)",
+                "${saved?.body?.let(JSONObject::quote) ?: "null"},$dark)",
             null,
         )
     }
@@ -206,12 +212,12 @@ private class NoteEditorWebView(
 
         // Acknowledgements and edits share the main queue, so each edit uses the note it displayed.
         @JavascriptInterface
-        fun onSync(id: Int, applied: Boolean) {
+        fun onSync(id: Int, applied: Boolean, usedSavedBody: Boolean) {
             post {
                 if (released) return@post
                 val snapshot = pending.remove(id) ?: return@post
                 if (applied) {
-                    displayed = snapshot
+                    displayed = if (usedSavedBody) snapshot.copy(note = snapshot.saved) else snapshot
                     updateVisibility()
                 }
             }

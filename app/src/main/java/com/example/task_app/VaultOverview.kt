@@ -62,7 +62,9 @@ internal fun VaultOverview(
     error: String?,
     editedPath: String?,
     editor: @Composable (String?, Int) -> Unit,
+    onLeave: (onSaved: () -> Unit, onFailure: () -> Unit) -> Unit,
     onDiscard: () -> Unit,
+    onExit: () -> Unit,
     onCreate: (LocalDate) -> Unit,
     onSettings: () -> Unit,
     today: LocalDate = LocalDate.now(),
@@ -77,11 +79,10 @@ internal fun VaultOverview(
     var editorReset by remember { mutableIntStateOf(0) }
 
     fun leaveNote(action: () -> Unit) {
-        if (busy) return
-        if (editedPath == null) action() else afterDiscard = action
+        onLeave(action) { afterDiscard = action }
     }
 
-    BackHandler(enabled = editedPath != null || busy) { leaveNote {} }
+    BackHandler(enabled = editedPath != null || busy) { leaveNote(onExit) }
 
     VaultLayout(error = error) { modifier ->
         Column(modifier) {
@@ -455,7 +456,9 @@ private fun VaultOverviewPreview() {
                     )
                 }
             },
+            onLeave = { action, _ -> action() },
             onDiscard = {},
+            onExit = {},
             onCreate = {},
             onSettings = {},
             today = LocalDate.of(2026, 11, 21),
