@@ -1,0 +1,35 @@
+services:
+  livesync:
+    image: ${LIVESYNC_CLI_IMAGE:-ghcr.io/vrtmrz/livesync-cli:1.0.45-sha-1fd4c94-cli}
+    command: ["--settings", "/data/settings.json", "--vault", "/vault", "daemon"]
+    init: true
+    restart: unless-stopped
+    volumes:
+      - cli-data:/data
+      - vault:/vault
+
+  vault-api:
+    image: node:22-bookworm-slim
+    command: ["node", "/app/vault-api.mjs"]
+    init: true
+    restart: unless-stopped
+    environment:
+      VAULT_PATH: /vault
+      VAULT_API_LISTEN_HOST: 0.0.0.0
+      VAULT_COUCHDB_URL: ${VAULT_COUCHDB_URL:?Set the CouchDB database URL in server/.env}
+      VAULT_COUCHDB_USER: ${VAULT_COUCHDB_USER:?Set the CouchDB user in server/.env}
+      VAULT_API_SIGNING_KEY: ${VAULT_API_SIGNING_KEY:?Set a random signing key in server/.env}
+    ports:
+      - "127.0.0.1:8787:8787"
+    volumes:
+      - ./vault-api.mjs:/app/vault-api.mjs:ro
+      - vault:/vault
+    healthcheck:
+      test: ["CMD", "node", "-e", "fetch('http://127.0.0.1:8787/healthz').then(r => process.exit(r.status === 204 ? 0 : 1)).catch(() => process.exit(1))"]
+      interval: 15s
+      timeout: 5s
+      retries: 3
+
+volumes:
+  cli-data:
+  vault:
