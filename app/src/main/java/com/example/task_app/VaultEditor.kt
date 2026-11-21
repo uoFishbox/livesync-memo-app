@@ -5,12 +5,10 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.material3.Button
-import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Surface
@@ -31,18 +29,7 @@ internal fun VaultEditor(path: String?, reset: Int, note: Note?, loading: Boolea
     val conflict = note?.takeIf { it.issue == CONFLICT && edit == null }
     val document = if (path != null && hasNote && conflict == null) EditorDocument(path, reset) else null
     val removed = path != null && !hasNote && !loading
-    Column(
-        Modifier.fillMaxSize().padding(horizontal = 16.dp),
-        verticalArrangement = Arrangement.spacedBy(8.dp),
-    ) {
-        // The status row keeps its height even while the note loads, so the editor is not pushed
-        // down when "同期済み" appears.
-        if (path != null) {
-            EditorStatus(
-                note, hasEdit = edit != null, saveError = model.saveError,
-                modifier = Modifier.heightIn(min = ButtonDefaults.MinHeight),
-            )
-        }
+    Column(Modifier.fillMaxSize().padding(horizontal = 16.dp)) {
         Box(Modifier.weight(1f).fillMaxWidth()) {
             CodeMirrorEditor(
                 document = document,
@@ -62,36 +49,33 @@ internal fun VaultEditor(path: String?, reset: Int, note: Note?, loading: Boolea
                 conflict != null -> ConflictPanel(conflict, model, Modifier.fillMaxSize())
             }
         }
+        // The note's sync state is not shown at all; only problems that need the user's attention
+        // take room under the editor.
+        if (path != null) {
+            EditorProblems(note, saveError = model.saveError, modifier = Modifier.padding(top = 8.dp))
+        }
         if (note?.issue == REJECTED || note?.issue == COUCH_CONFLICT) {
-            OutlinedButton(onClick = { model.retry(note) }, enabled = !model.busy && edit == null) {
+            OutlinedButton(
+                onClick = { model.retry(note) },
+                enabled = !model.busy && edit == null,
+                modifier = Modifier.padding(top = 8.dp),
+            ) {
                 Text(stringResource(R.string.vault_retry))
             }
         }
     }
 }
 
+/** Shows only what blocks editing (failed saves, rejected or conflicting notes) under the editor. */
 @Composable
-private fun EditorStatus(note: Note?, hasEdit: Boolean, saveError: Int?, modifier: Modifier) {
-    val colors = MaterialTheme.colorScheme
-    Column(modifier, verticalArrangement = Arrangement.spacedBy(4.dp)) {
-        val statusLabel = when {
-            saveError != null -> saveError
-            hasEdit -> R.string.vault_autosave_pending
-            note != null -> noteStatusLabel(note.issue, note.draft != null)
-            else -> null
-        }
-        if (statusLabel != null) {
-            Text(
-                stringResource(statusLabel),
-                style = MaterialTheme.typography.labelLarge,
-                color = if (saveError != null || (!hasEdit && note?.issue != null)) colors.error else colors.primary,
-            )
-        }
-        when (note?.issue) {
-            REJECTED -> VaultError(stringResource(R.string.vault_note_rejected_hint))
-            COUCH_CONFLICT -> VaultError(stringResource(R.string.vault_note_couch_conflict_hint))
-        }
+private fun EditorProblems(note: Note?, saveError: Int?, modifier: Modifier = Modifier) {
+    val message = when {
+        saveError != null -> saveError
+        note?.issue == REJECTED -> R.string.vault_note_rejected_hint
+        note?.issue == COUCH_CONFLICT -> R.string.vault_note_couch_conflict_hint
+        else -> null
     }
+    if (message != null) VaultError(stringResource(message), modifier)
 }
 
 @Composable
