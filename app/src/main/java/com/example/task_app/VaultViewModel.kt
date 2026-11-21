@@ -31,8 +31,6 @@ internal class VaultViewModel(application: Application) : AndroidViewModel(appli
         private set
     var endpointSettings by mutableStateOf(false)
         private set
-    var path by mutableStateOf<String?>(null)
-        private set
     var edit by mutableStateOf<NoteEdit?>(null)
         private set
     var busy by mutableStateOf(false)
@@ -81,13 +79,11 @@ internal class VaultViewModel(application: Application) : AndroidViewModel(appli
         lastRemoteCheckAt = null
         connection = selected
         endpointSettings = false
-        path = null
         edit = null
         upload()
     }
 
-    fun open(path: String?) {
-        this.path = path
+    fun discardEdit() {
         edit = null
         error = null
     }
@@ -96,14 +92,14 @@ internal class VaultViewModel(application: Application) : AndroidViewModel(appli
         val connection = connection ?: return
         val path = connection.dailyNotePath(date)
         perform(getApplication<Application>().getString(R.string.vault_calendar_create_error)) {
-            val created = repository.createDailyNote(connection, path)
-            open(path)
-            if (created) upload()
+            if (repository.createDailyNote(connection, path)) upload()
         }
     }
 
     fun edit(note: Note?, path: String, body: String) {
-        edit = edit?.copy(body = body) ?: NoteEdit(
+        val current = edit
+        if (current != null && current.path != path) return
+        edit = current?.copy(body = body) ?: NoteEdit(
             path = path,
             body = body,
             baseBody = if (note?.draft != null) note.baseBody else note?.remoteBody,
@@ -123,7 +119,7 @@ internal class VaultViewModel(application: Application) : AndroidViewModel(appli
             repository.save(
                 connection, draft.path, draft.body, draft.baseBody, draft.baseRevision, draft.sourceDraft,
             )
-            edit = null
+            if (edit === draft) edit = null
             upload()
         }
     }

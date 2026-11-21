@@ -99,16 +99,7 @@ private fun VaultScreen(
         }
     }
 
-    // Keep the last notes visible while Room refreshes them after returning from the editor.
     var overview by remember(connection, model) { mutableStateOf<VaultOverviewData?>(null) }
-    val path = model.path
-    if (path != null) {
-        key(connection, path) {
-            val editorNote = observeVaultNote(model, connection, path, lifecycle)
-            VaultEditor(path, editorNote.note, editorNote.loading, model)
-        }
-        return
-    }
 
     LaunchedEffect(connection, lifecycle, model) {
         lifecycle.repeatOnLifecycle(Lifecycle.State.STARTED) {
@@ -136,8 +127,12 @@ private fun VaultScreen(
                 (overview?.hasNotes == false && !hasRemoteCheck && status !is RemoteSyncStatus.Retrying),
             busy = model.busy,
             error = model.error,
-            noteBody = { path -> observeVaultNote(model, connection, path, lifecycle).note?.body },
-            onOpen = { model.open(it) },
+            editedPath = model.edit?.path,
+            editor = { path ->
+                val editorNote = observeVaultNote(model, connection, path, lifecycle)
+                VaultEditor(path, editorNote.note, editorNote.loading, model)
+            },
+            onDiscard = model::discardEdit,
             onCreate = model::createDailyNote,
             onSettings = { model.showSettings(true) },
         )

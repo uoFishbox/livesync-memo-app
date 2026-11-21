@@ -3,6 +3,8 @@
   "private": true,
   "type": "module",
   "dependencies": {
+    "@codemirror/lang-markdown": "6.5.2",
+    "codemirror": "6.0.2",
     "@vrtmrz/livesync-commonlib": "0.7.0",
     "esbuild": "0.28.1"
   }

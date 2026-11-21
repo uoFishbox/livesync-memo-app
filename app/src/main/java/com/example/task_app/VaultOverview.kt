@@ -1,6 +1,7 @@
 package com.example.task_app
 
 import android.text.format.DateFormat
+import androidx.activity.compose.BackHandler
 import androidx.annotation.StringRes
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
@@ -14,7 +15,6 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.AlertDialog
@@ -27,6 +27,9 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
@@ -53,8 +56,9 @@ internal fun VaultOverview(
     loadingNotes: Boolean,
     busy: Boolean,
     error: String?,
-    noteBody: @Composable (String) -> String?,
-    onOpen: (String) -> Unit,
+    editedPath: String?,
+    editor: @Composable (String) -> Unit,
+    onDiscard: () -> Unit,
     onCreate: (LocalDate) -> Unit,
     onSettings: () -> Unit,
     today: LocalDate = LocalDate.now(),
@@ -62,6 +66,18 @@ internal fun VaultOverview(
     var selectedDay by rememberSaveable { mutableStateOf(today.toEpochDay()) }
     val selectedDate = LocalDate.ofEpochDay(selectedDay)
     val notes = overview?.dates?.get(selectedDate).orEmpty()
+    var selectedPath by rememberSaveable(selectedDay) { mutableStateOf<String?>(null) }
+    val path = editedPath ?: selectedPath?.takeIf { selected -> notes.any { it.path == selected } }
+        ?: notes.firstOrNull()?.path
+    var afterDiscard by remember { mutableStateOf<(() -> Unit)?>(null) }
+    var editorReset by remember { mutableIntStateOf(0) }
+
+    fun leaveNote(action: () -> Unit) {
+        if (busy) return
+        if (editedPath == null) action() else afterDiscard = action
+    }
+
+    BackHandler(enabled = editedPath != null || busy) { leaveNote {} }
 
     VaultLayout(error = error) { modifier ->
         Column(modifier) {
@@ -75,7 +91,9 @@ internal fun VaultOverview(
                         selectedDate = selectedDate,
                         today = today,
                         busy = busy,
-                        onSelect = { selectedDay = it.toEpochDay() },
+                        onSelect = { date ->
+                            if (date != selectedDate) leaveNote { selectedDay = date.toEpochDay() }
+                        },
                     )
                 }
                 item("selected-date") {
@@ -85,7 +103,7 @@ internal fun VaultOverview(
                         style = MaterialTheme.typography.titleMedium,
                     )
                 }
-                if (notes.isEmpty()) {
+                if (path == null) {
                     item("empty-date") {
                         Column(Modifier.padding(horizontal = 16.dp)) {
                             if (loadingNotes) {
@@ -105,18 +123,18 @@ internal fun VaultOverview(
                         }
                     }
                 }
-                items(notes, key = { it.path }) { note ->
-                    Column(Modifier.padding(horizontal = 16.dp)) {
-                        NoteRow(note, enabled = !busy) { onOpen(note.path) }
-                        val body = noteBody(note.path)
-                        if (body != null) {
-                            SelectionContainer(Modifier.padding(horizontal = 12.dp, vertical = 8.dp)) {
-                                Text(
-                                    body.ifBlank { stringResource(R.string.vault_calendar_blank_note) },
-                                    style = MaterialTheme.typography.bodyMedium.copy(fontFamily = FontFamily.Monospace),
-                                )
+                if (notes.size > 1) {
+                    items(notes, key = { it.path }) { note ->
+                        Box(Modifier.padding(horizontal = 16.dp)) {
+                            NoteRow(note, selected = note.path == path, enabled = !busy) {
+                                if (note.path != path) leaveNote { selectedPath = note.path }
                             }
                         }
+                    }
+                }
+                if (path != null) {
+                    item("editor:$path") {
+                        key(editorReset) { editor(path) }
                     }
                 }
             }
@@ -125,7 +143,7 @@ internal fun VaultOverview(
                 verticalAlignment = Alignment.CenterVertically,
             ) {
                 SyncSummary(directory, status, uploadStatus, readLastRemoteCheckAt, overview, Modifier.weight(1f))
-                IconButton(onClick = onSettings, enabled = !busy) {
+                IconButton(onClick = { leaveNote(onSettings) }, enabled = !busy) {
                     Icon(
                         painterResource(R.drawable.ic_vault_settings),
                         contentDescription = stringResource(R.string.vault_sync_settings),
@@ -133,6 +151,26 @@ internal fun VaultOverview(
                 }
             }
         }
+    }
+    afterDiscard?.let { action ->
+        AlertDialog(
+            onDismissRequest = { afterDiscard = null },
+            title = { Text(stringResource(R.string.vault_discard_title)) },
+            text = { Text(stringResource(R.string.vault_discard_body)) },
+            confirmButton = {
+                TextButton(onClick = {
+                    afterDiscard = null
+                    onDiscard()
+                    editorReset++
+                    action()
+                }) {
+                    Text(stringResource(R.string.vault_discard), color = MaterialTheme.colorScheme.error)
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = { afterDiscard = null }) { Text(stringResource(R.string.vault_cancel)) }
+            },
+        )
     }
 }
 
@@ -307,14 +345,15 @@ private fun SyncFailure.label(): Int = when (this) {
 }
 
 @Composable
-private fun NoteRow(note: NoteSummary, enabled: Boolean, onClick: () -> Unit) {
+private fun NoteRow(note: NoteSummary, selected: Boolean, enabled: Boolean, onClick: () -> Unit) {
     val colors = MaterialTheme.colorScheme
     Surface(
+        selected = selected,
         onClick = onClick,
         enabled = enabled,
         modifier = Modifier.fillMaxWidth(),
         shape = RoundedCornerShape(16.dp),
-        color = colors.surface,
+        color = if (selected) colors.secondaryContainer else colors.surface,
     ) {
         Row(
             modifier = Modifier.heightIn(min = 68.dp).padding(horizontal = 12.dp, vertical = 10.dp),
@@ -400,8 +439,20 @@ private fun VaultOverviewPreview() {
             loadingNotes = false,
             busy = false,
             error = null,
-            noteBody = { "# 今日のノート\n- 来週の予定を確認する" },
-            onOpen = {},
+            editedPath = null,
+            editor = {
+                Surface(
+                    modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp).heightIn(min = 320.dp),
+                    shape = MaterialTheme.shapes.large,
+                ) {
+                    Text(
+                        "# 今日のノート\n- 来週の予定を確認する",
+                        modifier = Modifier.padding(12.dp),
+                        style = MaterialTheme.typography.bodyMedium.copy(fontFamily = FontFamily.Monospace),
+                    )
+                }
+            },
+            onDiscard = {},
             onCreate = {},
             onSettings = {},
             today = LocalDate.of(2026, 11, 21),
