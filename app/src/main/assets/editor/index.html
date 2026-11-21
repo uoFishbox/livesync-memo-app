@@ -7,9 +7,45 @@
   <title>Markdown</title>
   <link rel="stylesheet" href="editor.css">
   <style>
-    main { position: fixed; inset: 0; }
-    :root { --ui-primary: #6944c6; --font-editor: system-ui, sans-serif; }
-    :root.dark { --ui-primary: #bba5ff; }
+    main {
+      position: fixed;
+      inset: 0;
+      /* Rich Markdown defines its own syntax and callout colors. */
+      filter: grayscale(1);
+    }
+    :root {
+      --ui-primary: #242424;
+      --editor-background: #ffffff;
+      --editor-foreground: #1a1a1a;
+      --editor-muted: #555555;
+      --editor-code-accent: #333333;
+      --font-editor: system-ui, sans-serif;
+    }
+    :root.dark {
+      --ui-primary: #e5e5e5;
+      --editor-background: #1c1c1c;
+      --editor-foreground: #f0f0f0;
+      --editor-muted: #bdbdbd;
+      --editor-code-accent: #dddddd;
+    }
+    .cm-rich-editor {
+      --ui-info: var(--ui-primary);
+      --ui-success: var(--ui-primary);
+      --ui-warning: var(--ui-primary);
+      --ui-error: var(--ui-primary);
+      --ui-secondary: var(--ui-primary);
+      --code-normal: var(--editor-foreground);
+      --code-comment: var(--editor-muted);
+      --code-punctuation: var(--editor-muted);
+      --code-function: var(--editor-code-accent);
+      --code-important: var(--editor-code-accent);
+      --code-keyword: var(--editor-code-accent);
+      --code-operator: var(--editor-foreground);
+      --code-property: var(--editor-foreground);
+      --code-string: var(--editor-muted);
+      --code-tag: var(--editor-code-accent);
+      --code-value: var(--editor-code-accent);
+    }
   </style>
   <script src="editor.js" defer></script>
 </head>

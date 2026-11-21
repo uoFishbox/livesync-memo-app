@@ -26,8 +26,8 @@ function createExtensions(dark) {
             '&': {
                 height: '100%',
                 colorScheme: dark ? 'dark' : 'light',
-                backgroundColor: dark ? '#1b1b1f' : '#fffbff',
-                color: dark ? '#e4e1e9' : '#1c1b1f',
+                backgroundColor: 'var(--editor-background)',
+                color: 'var(--editor-foreground)',
                 fontSize: '16px',
             },
             '&.cm-focused': { outline: 'none' },

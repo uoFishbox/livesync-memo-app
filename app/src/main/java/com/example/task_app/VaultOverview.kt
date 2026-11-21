@@ -43,6 +43,7 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontFamily
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
@@ -198,11 +199,13 @@ private fun SyncSummary(
         RemoteSyncStatus.Current -> stringResource(R.string.vault_receive_current)
         is RemoteSyncStatus.Retrying -> stringResource(R.string.vault_receive_failed)
     }
+    val receiveNeedsAttention = status is RemoteSyncStatus.Retrying
     val pending = overview?.pending ?: 0
     val conflicts = overview?.conflicts ?: 0
     val rejected = overview?.rejected ?: 0
     val failedUpload = (uploadStatus as? UploadSyncStatus.Failed)?.takeIf { pending > 0 }
     val showUploadIssues = uploadStatus != UploadSyncStatus.Sending && (conflicts > 0 || rejected > 0)
+    val uploadNeedsAttention = failedUpload != null || showUploadIssues
     val uploadLabel = when {
         failedUpload != null -> stringResource(R.string.vault_upload_failed_summary)
         uploadStatus == UploadSyncStatus.Sending && pending > 0 ->
@@ -229,12 +232,14 @@ private fun SyncSummary(
             Column(Modifier.weight(1f)) {
                 Text(
                     receiveLabel,
-                    color = if (status is RemoteSyncStatus.Retrying) colors.error else colors.onSurfaceVariant,
+                    color = if (receiveNeedsAttention) colors.error else colors.onSurfaceVariant,
+                    fontWeight = if (receiveNeedsAttention) FontWeight.SemiBold else null,
                     style = typography.labelMedium,
                 )
                 Text(
                     uploadLabel,
-                    color = if (failedUpload != null || showUploadIssues) colors.error else colors.onSurfaceVariant,
+                    color = if (uploadNeedsAttention) colors.error else colors.onSurfaceVariant,
+                    fontWeight = if (uploadNeedsAttention) FontWeight.SemiBold else null,
                     style = typography.labelMedium,
                 )
             }
@@ -424,10 +429,21 @@ internal fun noteStatusLabel(issue: String?, hasDraft: Boolean): Int = when {
     else -> R.string.vault_note_synced
 }
 
-@Preview(showBackground = true, widthDp = 393, heightDp = 780)
+@Preview(name = "Light", widthDp = 393, heightDp = 780)
 @Composable
 private fun VaultOverviewPreview() {
-    TaskappTheme {
+    VaultOverviewPreviewContent(darkTheme = false)
+}
+
+@Preview(name = "Dark", widthDp = 393, heightDp = 780)
+@Composable
+private fun VaultOverviewDarkPreview() {
+    VaultOverviewPreviewContent(darkTheme = true)
+}
+
+@Composable
+private fun VaultOverviewPreviewContent(darkTheme: Boolean) {
+    TaskappTheme(darkTheme = darkTheme) {
         VaultOverview(
             directory = "Daily",
             status = RemoteSyncStatus.Applying(completed = 3, total = 8),
