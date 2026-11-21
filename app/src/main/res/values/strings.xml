@@ -75,6 +75,10 @@
     <string name="vault_folder_example">例　Personal/Notes</string>
     <string name="vault_folder_hint">Vault 内の相対パスを入力します。空欄にするとすべてのフォルダが同期対象になります。</string>
     <string name="vault_change_endpoint">接続先を変更</string>
+    <string name="vault_battery_optimization_settings">バッテリー最適化の設定を開く</string>
+    <string name="vault_battery_optimization_hint">省電力モード中もノートを同期するには、端末の設定で task-app をバッテリー最適化の対象外にしてください。</string>
+    <string name="vault_battery_optimization_exempt">task-app はバッテリー最適化の対象外です。</string>
+    <string name="vault_battery_optimization_unavailable">設定画面を開けませんでした。端末の設定から task-app のバッテリー設定を確認してください。</string>
     <string name="vault_data_management">データ管理</string>
     <string name="vault_delete_local_data">ノートのローカルデータを削除</string>
     <string name="vault_delete_local_data_title">ローカルのノートを削除しますか？</string>

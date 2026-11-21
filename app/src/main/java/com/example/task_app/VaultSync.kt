@@ -4,14 +4,17 @@ import android.content.Context
 import androidx.room.Room
 import androidx.work.Constraints
 import androidx.work.CoroutineWorker
+import androidx.work.ExistingPeriodicWorkPolicy
 import androidx.work.ExistingWorkPolicy
 import androidx.work.NetworkType
 import androidx.work.OneTimeWorkRequestBuilder
+import androidx.work.PeriodicWorkRequestBuilder
 import androidx.work.WorkInfo
 import androidx.work.WorkManager
 import androidx.work.WorkQuery
-import androidx.work.await
 import androidx.work.WorkerParameters
+import androidx.work.await
+import java.util.concurrent.TimeUnit
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -22,6 +25,9 @@ import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 
 private const val UPLOAD_WORK = "vault-upload"
+private const val REFRESH_WORK = "vault-refresh"
+
+private val connected = Constraints.Builder().setRequiredNetworkType(NetworkType.CONNECTED).build()
 
 internal class VaultSync private constructor(context: Context) {
     val settings = VaultSettings(context)
@@ -49,7 +55,22 @@ internal class VaultSync private constructor(context: Context) {
     suspend fun clearConnection() = activeConnection.withLock {
         withContext(Dispatchers.IO) { settings.clear() }
         uploadState.value = null
+        work.cancelUniqueWork(REFRESH_WORK).await()
         work.cancelUniqueWork(UPLOAD_WORK).await()
+    }
+
+    suspend fun scheduleRefresh(): Unit = activeConnection.withLock {
+        if (withContext(Dispatchers.IO) { settings.read() } == null) return@withLock
+        val request = PeriodicWorkRequestBuilder<VaultRefreshWorker>(15, TimeUnit.MINUTES)
+            .setInitialDelay(15, TimeUnit.MINUTES)
+            .setConstraints(connected)
+            .build()
+        work.enqueueUniquePeriodicWork(REFRESH_WORK, ExistingPeriodicWorkPolicy.KEEP, request).await()
+    }
+
+    suspend fun refresh() = activeConnection.withLock {
+        val connection = withContext(Dispatchers.IO) { settings.read() } ?: return@withLock
+        repository.refreshRemote(connection)
     }
 
     suspend fun flush() = activeConnection.withLock {
@@ -64,7 +85,7 @@ internal class VaultSync private constructor(context: Context) {
             if (uploadState.value?.second == UploadSyncStatus.Sending) uploadState.value = null
             throw error
         } catch (error: Exception) {
-            uploadState.value = scope to UploadSyncStatus.Failed(SyncFailure.from(error), error.isRetryableUpload())
+            uploadState.value = scope to UploadSyncStatus.Failed(SyncFailure.from(error), error.isRetryableSync())
             throw error
         }
     }
@@ -78,7 +99,7 @@ internal class VaultSync private constructor(context: Context) {
             // already have read them, so keep one follow-up available in that case.
             if (work.getWorkInfosFlow(waiting).first().isNotEmpty()) return
             val request = OneTimeWorkRequestBuilder<VaultUploadWorker>()
-                .setConstraints(Constraints.Builder().setRequiredNetworkType(NetworkType.CONNECTED).build())
+                .setConstraints(connected)
                 .build()
             work.enqueueUniqueWork(UPLOAD_WORK, ExistingWorkPolicy.APPEND_OR_REPLACE, request).await()
         }
@@ -102,7 +123,18 @@ class VaultUploadWorker(context: Context, parameters: WorkerParameters) : Corout
         } catch (error: CancellationException) {
             throw error
         } catch (error: Exception) {
-            if (error.isRetryableUpload()) Result.retry() else Result.failure()
+            if (error.isRetryableSync()) Result.retry() else Result.failure()
         }
+    }
+}
+
+class VaultRefreshWorker(context: Context, parameters: WorkerParameters) : CoroutineWorker(context, parameters) {
+    override suspend fun doWork(): Result = try {
+        VaultSync.get(applicationContext).refresh()
+        Result.success()
+    } catch (error: CancellationException) {
+        throw error
+    } catch (error: Exception) {
+        if (error.isRetryableSync()) Result.retry() else Result.failure()
     }
 }

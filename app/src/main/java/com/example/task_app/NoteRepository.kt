@@ -144,25 +144,10 @@ internal class NoteRepository(private val database: NoteDatabase, private val cl
         while (currentCoroutineContext().isActive) {
             try {
                 status(RemoteSyncStatus.Checking)
-                var cursor = startRemoteSync(
-                    localCursor = dao.cursor(connection.cursorScope),
-                    probe = { client.currentCursor(connection) },
-                    reconcile = { reconcile(connection, it, status) },
-                    status = status,
-                )
+                var cursor = initializeRemote(connection, status)
                 var wait = false
                 while (currentCoroutineContext().isActive) {
-                    val changes = try {
-                        client.changes(connection, cursor, wait)
-                    } catch (error: VaultHttpException) {
-                        if (error.status != 400) throw error
-                        // Only a rejected feed request invalidates its checkpoint.
-                        network.withLock {
-                            if (dao.cursor(connection.cursorScope) == cursor) dao.clearCursor(connection.cursorScope)
-                        }
-                        throw error
-                    }
-                    if (!applyChanges(connection, cursor, changes, status)) break
+                    val changes = pullChanges(connection, cursor, wait, status) ?: break
                     cursor = changes.lastSeq
                     backoff = 1000
                     wait = changes.pending == 0L
@@ -175,6 +160,50 @@ internal class NoteRepository(private val database: NoteDatabase, private val cl
                 backoff = (backoff * 2).coerceAtMost(30_000)
             }
         }
+    }
+
+    suspend fun refreshRemote(connection: VaultConnection) {
+        val ignoreStatus: (RemoteSyncStatus) -> Unit = {}
+        var cursor = initializeRemote(connection, ignoreStatus)
+        while (true) {
+            val changes = pullChanges(connection, cursor, wait = false, status = ignoreStatus)
+            if (changes == null) {
+                // The foreground observer advanced or cleared the checkpoint.
+                cursor = initializeRemote(connection, ignoreStatus)
+            } else {
+                if (changes.pending == 0L) return
+                cursor = changes.lastSeq
+            }
+        }
+    }
+
+    private suspend fun initializeRemote(
+        connection: VaultConnection,
+        status: (RemoteSyncStatus) -> Unit,
+    ): String = startRemoteSync(
+        localCursor = dao.cursor(connection.cursorScope),
+        probe = { client.currentCursor(connection) },
+        reconcile = { reconcile(connection, it, status) },
+        status = status,
+    )
+
+    private suspend fun pullChanges(
+        connection: VaultConnection,
+        cursor: String,
+        wait: Boolean,
+        status: (RemoteSyncStatus) -> Unit,
+    ): RemoteChanges? {
+        val changes = try {
+            client.changes(connection, cursor, wait)
+        } catch (error: VaultHttpException) {
+            if (error.status != 400) throw error
+            // Only a rejected feed request invalidates its checkpoint.
+            network.withLock {
+                if (dao.cursor(connection.cursorScope) == cursor) dao.clearCursor(connection.cursorScope)
+            }
+            throw error
+        }
+        return changes.takeIf { applyChanges(connection, cursor, it, status) }
     }
 
     /**

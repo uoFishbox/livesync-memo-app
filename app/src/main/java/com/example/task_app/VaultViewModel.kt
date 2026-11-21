@@ -76,7 +76,10 @@ internal class VaultViewModel(application: Application) : AndroidViewModel(appli
             } finally {
                 loading = false
             }
-            if (connection != null) scheduleUpload()
+            if (connection != null) {
+                scheduleUpload()
+                scheduleRefresh()
+            }
         }
     }
 
@@ -131,6 +134,7 @@ internal class VaultViewModel(application: Application) : AndroidViewModel(appli
         endpointSettings = false
         savedNote = null
         upload()
+        scheduleRefresh()
     }
 
     fun discardEdit() {
@@ -261,6 +265,16 @@ internal class VaultViewModel(application: Application) : AndroidViewModel(appli
     private suspend fun upload() {
         scheduleUpload()
         flush()
+    }
+
+    private suspend fun scheduleRefresh() {
+        try {
+            sync.scheduleRefresh()
+        } catch (failure: CancellationException) {
+            throw failure
+        } catch (failure: Exception) {
+            Log.w("VaultSync", "Could not schedule periodic note refresh", failure)
+        }
     }
 
     private suspend fun scheduleUpload() {

@@ -1,5 +1,9 @@
 package com.example.task_app
 
+import android.content.ActivityNotFoundException
+import android.content.Intent
+import android.os.PowerManager
+import android.provider.Settings
 import androidx.activity.compose.BackHandler
 import androidx.annotation.StringRes
 import androidx.compose.foundation.layout.Arrangement
@@ -27,11 +31,14 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.unit.dp
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.compose.LifecycleEventEffect
 
 @Composable
 internal fun VaultSettingsScreen(model: VaultViewModel) {
@@ -102,6 +109,7 @@ internal fun VaultSettingsScreen(model: VaultViewModel) {
                 ) {
                     Text(stringResource(R.string.vault_change_endpoint))
                 }
+                BatteryOptimizationSettings(enabled = !model.busy)
                 Text(
                     stringResource(R.string.vault_data_management),
                     style = MaterialTheme.typography.titleSmall,
@@ -149,6 +157,51 @@ internal fun VaultSettingsScreen(model: VaultViewModel) {
                 model.resetSyncSettings()
             },
         )
+    }
+}
+
+@Composable
+private fun BatteryOptimizationSettings(enabled: Boolean) {
+    val context = LocalContext.current
+    val powerManager = remember(context) { context.getSystemService(PowerManager::class.java) }
+    var exempt by remember(context) {
+        mutableStateOf(powerManager.isIgnoringBatteryOptimizations(context.packageName))
+    }
+    var settingsUnavailable by remember { mutableStateOf(false) }
+    LifecycleEventEffect(Lifecycle.Event.ON_RESUME) {
+        exempt = powerManager.isIgnoringBatteryOptimizations(context.packageName)
+    }
+
+    Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+        Text(
+            stringResource(
+                if (exempt) R.string.vault_battery_optimization_exempt
+                else R.string.vault_battery_optimization_hint,
+            ),
+            style = MaterialTheme.typography.bodyMedium,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+        )
+        OutlinedButton(
+            onClick = {
+                settingsUnavailable = try {
+                    context.startActivity(Intent(Settings.ACTION_IGNORE_BATTERY_OPTIMIZATION_SETTINGS))
+                    false
+                } catch (_: ActivityNotFoundException) {
+                    true
+                }
+            },
+            enabled = enabled,
+            modifier = Modifier.fillMaxWidth(),
+        ) {
+            Text(stringResource(R.string.vault_battery_optimization_settings))
+        }
+        if (settingsUnavailable) {
+            Text(
+                stringResource(R.string.vault_battery_optimization_unavailable),
+                style = MaterialTheme.typography.bodyMedium,
+                color = MaterialTheme.colorScheme.error,
+            )
+        }
     }
 }
 

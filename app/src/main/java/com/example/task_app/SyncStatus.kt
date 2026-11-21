@@ -34,7 +34,7 @@ internal enum class SyncFailure {
     }
 }
 
-internal fun Exception.isRetryableUpload(): Boolean = when (this) {
+internal fun Exception.isRetryableSync(): Boolean = when (this) {
     is VaultHttpException -> status == 408 || status == 429 || status >= 500
     is IOException -> true
     else -> false
