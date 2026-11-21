@@ -23,6 +23,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.rotate
+import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
@@ -43,6 +44,7 @@ import java.util.Locale
 import kotlinx.coroutines.launch
 
 private const val CalendarMonthCount = 9999 * 12
+private const val NoteContainerFraction = 0.45f
 private val calendarWeekdayLabels = (listOf(DayOfWeek.SUNDAY) + DayOfWeek.entries.take(6))
     .map { it.getDisplayName(TextStyle.SHORT, Locale.JAPANESE) }
 
@@ -193,16 +195,15 @@ private fun CalendarDay(
     val todayLabel = if (today) stringResource(R.string.vault_calendar_today) else null
     val dateLabel = calendarDateLabel(date)
     val todayBorder = if (today && !isSelected) Modifier.border(1.dp, colors.primary, shape) else Modifier
+    // Notes are highlighted with a muted tint of primaryContainer so that the selected day and today
+    // keep the visual emphasis, while days with notes stay noticeable at a glance.
+    val noteContainerColor = lerp(colors.surface, colors.primaryContainer, NoteContainerFraction)
     val containerColor = when {
         isSelected -> colors.primary
-        hasNote -> colors.primaryContainer
+        hasNote -> noteContainerColor
         else -> colors.surface
     }
-    val contentColor = when {
-        isSelected -> colors.onPrimary
-        hasNote -> colors.onPrimaryContainer
-        else -> colors.onSurfaceVariant
-    }
+    val contentColor = if (isSelected) colors.onPrimary else colors.onSurfaceVariant
     Box(
         modifier = modifier
             .heightIn(min = 48.dp)
