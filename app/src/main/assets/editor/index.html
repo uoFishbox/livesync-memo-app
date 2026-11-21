@@ -3,14 +3,17 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'unsafe-inline'; form-action 'none'; base-uri 'none'">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self' 'unsafe-inline'; font-src data:; form-action 'none'; base-uri 'none'">
   <title>Markdown</title>
+  <link rel="stylesheet" href="editor.css">
   <style>
     main { position: fixed; inset: 0; }
+    :root { --ui-primary: #6944c6; --font-editor: system-ui, sans-serif; }
+    :root.dark { --ui-primary: #bba5ff; }
   </style>
   <script src="editor.js" defer></script>
 </head>
 <body>
-  <main id="editor"></main>
+  <main id="editor" class="cm-rich-editor"></main>
 </body>
 </html>

@@ -1,5 +1,7 @@
 import { EditorView, minimalSetup } from 'codemirror'
-import { markdown } from '@codemirror/lang-markdown'
+import { wysiwyg } from '@type32/codemirror-rich-obsidian-editor'
+import 'katex/dist/katex.min.css'
+import '@type32/codemirror-rich-obsidian-editor/editor.css'
 
 let view
 let baseline
@@ -12,13 +14,14 @@ function bodyOf(state) {
 function show(body, dark) {
     const focused = view?.hasFocus
     view?.destroy()
+    document.documentElement.classList.toggle('dark', dark)
     lineEnding = body.includes('\r\n') ? '\r\n' : '\n'
     view = new EditorView({
         parent: document.querySelector('#editor'),
         doc: body,
         extensions: [
             minimalSetup,
-            markdown(),
+            wysiwyg(),
             EditorView.lineWrapping,
             EditorView.contentAttributes.of({ 'aria-label': 'Markdown', spellcheck: 'false' }),
             EditorView.theme({

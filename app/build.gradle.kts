@@ -58,7 +58,7 @@ val installLiveSync = tasks.register<Exec>("installLiveSync") {
 val bundleLiveSync = tasks.register<BundleLiveSync>("bundleLiveSync") {
     dependsOn(installLiveSync)
     workingDir(liveSyncProject)
-    inputs.files(fileTree(liveSyncProject) { include("*.mjs", "package-lock.json") })
+    inputs.files(fileTree(liveSyncProject) { include("*.mjs", "package-lock.json", "licenses/*.txt") })
     assetDirectory.set(layout.buildDirectory.dir("generated/livesync/assets"))
     commandLine(
         "node", "bundle.mjs", assetDirectory.file("livesync/runtime.js").get().asFile.absolutePath,

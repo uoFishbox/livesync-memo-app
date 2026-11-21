@@ -84,6 +84,7 @@ private class NoteEditorWebView(
                 val (asset, type) = when (request.url.toString()) {
                     EDITOR_PAGE -> "editor/index.html" to "text/html"
                     EDITOR_ORIGIN + "editor.js" -> "editor/editor.js" to "application/javascript"
+                    EDITOR_ORIGIN + "editor.css" -> "editor/editor.css" to "text/css"
                     else -> return WebResourceResponse("text/plain", "UTF-8", 403, "Forbidden", emptyMap(), null)
                 }
                 return WebResourceResponse(type, "UTF-8", context.assets.open(asset))

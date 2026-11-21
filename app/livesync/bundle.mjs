@@ -38,6 +38,9 @@ const editor = await build({
     minify: true,
     legalComments: 'inline',
     target: 'es2020',
+    loader: { '.woff2': 'dataurl' },
+    // Android WebView supports WOFF2, so only bundle that KaTeX font format.
+    external: ['*.woff', '*.ttf'],
     metafile: true,
 })
 
@@ -51,8 +54,13 @@ for (const input of Object.keys(editor.metafile.inputs)) {
 }
 const notices = await Promise.all([...packages].sort().map(async directory => {
     const files = (await readdir(directory)).filter(file => /^licen[cs]e(?:\.|$)/i.test(file))
-    if (files.length === 0) throw new Error(`Missing license for ${directory}`)
-    const licenses = await Promise.all(files.sort().map(file => readFile(join(directory, file), 'utf8')))
+    // This npm release omits the upstream MIT license.
+    const fallback = directory === 'node_modules/lezer-markdown-obsidian' &&
+        require(resolve(directory, 'package.json')).version === '0.0.3'
+    const paths = files.sort().map(file => join(directory, file))
+    if (paths.length === 0 && fallback) paths.push('licenses/lezer-markdown-obsidian-0.0.3.txt')
+    if (paths.length === 0) throw new Error(`Missing license for ${directory}`)
+    const licenses = await Promise.all(paths.map(path => readFile(path, 'utf8')))
     return `${directory}\n\n${licenses.map(license => license.trim()).join('\n\n')}`
 }))
 await writeFile(join(editorAssets, 'THIRD_PARTY_NOTICES.txt'), notices.join('\n\n---\n\n') + '\n')

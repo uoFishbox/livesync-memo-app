@@ -3,9 +3,10 @@
   "private": true,
   "type": "module",
   "dependencies": {
-    "@codemirror/lang-markdown": "6.5.2",
-    "codemirror": "6.0.2",
+    "@type32/codemirror-rich-obsidian-editor": "0.5.0",
     "@vrtmrz/livesync-commonlib": "0.7.0",
-    "esbuild": "0.28.1"
+    "codemirror": "6.0.2",
+    "esbuild": "0.28.1",
+    "katex": "0.19.1"
   }
 }
