@@ -32,12 +32,11 @@ private val connected = Constraints.Builder().setRequiredNetworkType(NetworkType
 internal class VaultSync private constructor(context: Context) {
     val settings = VaultSettings(context)
     val client = VaultClient(context)
-    val repository = NoteRepository(
-        Room.databaseBuilder(context, NoteDatabase::class.java, "vault-notes")
-            .addMigrations(noteDatabaseMigration1To3, noteDatabaseMigration2To3)
-            .build(),
-        client,
-    )
+    private val database = Room.databaseBuilder(context, NoteDatabase::class.java, "vault-notes")
+        .addMigrations(noteDatabaseMigration1To3, noteDatabaseMigration2To3, noteDatabaseMigration3To4, noteDatabaseMigration4To5)
+        .build()
+    val repository = NoteRepository(database, client)
+    val reminders = TaskReminders(context, settings, database)
     private val work = WorkManager.getInstance(context)
     private val activeConnection = Mutex()
     private val uploadScheduling = Mutex()
@@ -49,11 +48,13 @@ internal class VaultSync private constructor(context: Context) {
 
     suspend fun saveConnection(connection: VaultConnection) = activeConnection.withLock {
         withContext(Dispatchers.IO) { settings.save(connection) }
+        reminders.requestRefresh()
         uploadState.value = null
     }
 
     suspend fun clearConnection() = activeConnection.withLock {
         withContext(Dispatchers.IO) { settings.clear() }
+        reminders.requestRefresh()
         uploadState.value = null
         work.cancelUniqueWork(REFRESH_WORK).await()
         work.cancelUniqueWork(UPLOAD_WORK).await()

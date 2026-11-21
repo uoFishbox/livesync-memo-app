@@ -26,6 +26,7 @@ data class Note(
     val sourceDraft: String? = null,
     val issue: String? = null,
     val remoteDocumentId: String? = null,
+    @androidx.room.ColumnInfo(defaultValue = "''") val taskTitles: String = "",
 ) {
     val body: String get() = draft ?: remoteBody.orEmpty()
 }
@@ -35,6 +36,9 @@ data class NoteSummary(
     val hasDraft: Boolean = false,
     val isPendingUpload: Boolean = false,
     val issue: String? = null,
+    val taskTitles: String = "",
+    val draftId: String? = null,
+    val remoteRevision: String? = null,
 )
 
 @Entity(primaryKeys = ["scope"])
@@ -46,7 +50,7 @@ interface NoteDao {
         SELECT path,
             draft IS NOT NULL AS hasDraft,
             (draftId IS NOT NULL AND issue IS NULL) AS isPendingUpload,
-            issue
+            issue, taskTitles, draftId, remoteRevision
         FROM Note
         WHERE scope = :scope AND substr(path, 1, length(:prefix)) = :prefix
         ORDER BY path
@@ -72,9 +76,13 @@ interface NoteDao {
     suspend fun pending(scope: String, prefix: String): List<Note>
 
     @Insert(onConflict = OnConflictStrategy.IGNORE)
-    suspend fun insertIfAbsent(note: Note): Long
+    suspend fun insertIndexed(note: Note): Long
 
-    @Upsert suspend fun save(note: Note)
+    @Upsert suspend fun upsertIndexed(note: Note)
+
+    suspend fun insertIfAbsent(note: Note): Long = insertIndexed(note.copy(taskTitles = extractTaskTitles(note.body)))
+
+    suspend fun save(note: Note) = upsertIndexed(note.copy(taskTitles = extractTaskTitles(note.body)))
 
     @Query("DELETE FROM Note WHERE scope = :scope AND path = :path")
     suspend fun remove(scope: String, path: String)
@@ -126,7 +134,26 @@ internal val noteDatabaseMigration2To3 = object : Migration(2, 3) {
     }
 }
 
-@Database(entities = [Note::class, SyncCursor::class], version = 3, exportSchema = false)
+internal val noteDatabaseMigration3To4 = object : Migration(3, 4) {
+    override fun migrate(db: SupportSQLiteDatabase) {
+        db.execSQL("ALTER TABLE Note ADD COLUMN taskTitles TEXT NOT NULL DEFAULT ''")
+    }
+}
+
+internal val noteDatabaseMigration4To5 = object : Migration(4, 5) {
+    override fun migrate(db: SupportSQLiteDatabase) {
+        db.query("SELECT rowid, COALESCE(draft, remoteBody, '') FROM Note ORDER BY rowid").use { rows ->
+            while (rows.moveToNext()) {
+                val titles = extractTaskTitles(rows.getString(1))
+                if (titles.isNotEmpty()) {
+                    db.execSQL("UPDATE Note SET taskTitles = ? WHERE rowid = ?", arrayOf(titles, rows.getLong(0)))
+                }
+            }
+        }
+    }
+}
+
+@Database(entities = [Note::class, SyncCursor::class], version = 5, exportSchema = false)
 abstract class NoteDatabase : RoomDatabase() {
     abstract fun notes(): NoteDao
 }

@@ -73,14 +73,14 @@ internal fun VaultOverview(
     onExit: () -> Unit,
     onCreate: (LocalDate) -> Unit,
     onSettings: () -> Unit,
+    onCompleteTask: (String, NoteTaskList, Int) -> Unit,
     today: LocalDate = LocalDate.now(),
 ) {
     var selectedDay by rememberSaveable { mutableStateOf(today.toEpochDay()) }
     val selectedDate = LocalDate.ofEpochDay(selectedDay)
     val notes = overview?.dates?.get(selectedDate).orEmpty()
-    var selectedPath by rememberSaveable(selectedDay) { mutableStateOf<String?>(null) }
-    val path = editedPath ?: selectedPath?.takeIf { selected -> notes.any { it.path == selected } }
-        ?: notes.firstOrNull()?.path
+    var selectedPath by rememberSaveable { mutableStateOf<String?>(null) }
+    val path = editedPath ?: selectedPath ?: notes.firstOrNull()?.path
     var afterDiscard by remember { mutableStateOf<(() -> Unit)?>(null) }
     var editorReset by remember { mutableIntStateOf(0) }
 
@@ -90,7 +90,24 @@ internal fun VaultOverview(
 
     BackHandler(enabled = editedPath != null || busy) { leaveNote(onExit) }
 
-    VaultLayout(error = error) { modifier ->
+    VaultTaskLayout(
+        error = error,
+        tasks = overview?.tasks,
+        busy = busy,
+        editedPath = editedPath,
+        onCompleteTask = onCompleteTask,
+        onOpenNote = { notePath, closeTasks ->
+            if (notePath == path) {
+                closeTasks()
+            } else {
+                leaveNote {
+                    notePath.dailyNoteDate()?.let { selectedDay = it.toEpochDay() }
+                    selectedPath = notePath
+                    closeTasks()
+                }
+            }
+        },
+    ) { modifier, openTasks ->
         Column(modifier) {
             BoxWithConstraints(Modifier.weight(1f).fillMaxWidth()) {
                 // Keep the calendar anchored at the bottom of the screen, so it does not jump when the
@@ -135,7 +152,12 @@ internal fun VaultOverview(
                                 today = today,
                                 busy = busy,
                                 onSelect = { date ->
-                                    if (date != selectedDate) leaveNote { selectedDay = date.toEpochDay() }
+                                    if (date != selectedDate || (path != null && notes.none { it.path == path })) {
+                                        leaveNote {
+                                            selectedDay = date.toEpochDay()
+                                            selectedPath = null
+                                        }
+                                    }
                                 },
                             )
                         }
@@ -157,6 +179,13 @@ internal fun VaultOverview(
                     modifier = Modifier.fillMaxWidth().padding(start = 12.dp, end = 4.dp),
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
+                    IconButton(onClick = openTasks, modifier = Modifier.size(40.dp)) {
+                        Icon(
+                            painterResource(R.drawable.ic_vault_tasks),
+                            contentDescription = stringResource(R.string.vault_tasks),
+                            modifier = Modifier.size(20.dp),
+                        )
+                    }
                     SyncSummary(
                         directory, status, uploadStatus, readLastRemoteCheckAt, overview, Modifier.weight(1f),
                     )
@@ -498,6 +527,7 @@ private fun VaultOverviewPreviewContent(darkTheme: Boolean) {
             onExit = {},
             onCreate = {},
             onSettings = {},
+            onCompleteTask = { _, _, _ -> },
             today = LocalDate.of(2026, 11, 21),
         )
     }

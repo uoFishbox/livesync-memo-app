@@ -27,6 +27,11 @@ import com.example.task_app.ui.theme.TaskappTheme
 class MainActivity : ComponentActivity() {
     private val model: VaultViewModel by viewModels()
 
+    override fun onResume() {
+        super.onResume()
+        VaultSync.get(this).reminders.requestRefresh()
+    }
+
     override fun onStop() {
         model.flushEdit()
         super.onStop()
@@ -145,6 +150,7 @@ private fun VaultScreen(
             onExit = onExit,
             onCreate = model::createDailyNote,
             onSettings = { model.showSettings(true) },
+            onCompleteTask = model::completeTask,
         )
     }
 }

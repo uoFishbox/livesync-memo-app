@@ -234,6 +234,21 @@ internal class VaultViewModel(application: Application) : AndroidViewModel(appli
         true
     }
 
+    fun completeTask(path: String, tasks: NoteTaskList, index: Int) {
+        val connection = connection ?: return
+        val application = getApplication<Application>()
+        perform(application.getString(R.string.vault_task_complete_error)) {
+            val completed = localSave.withLock {
+                edit?.path != path && repository.completeTask(connection, path, tasks, index)
+            }
+            if (completed) {
+                upload()
+            } else {
+                error = application.getString(R.string.vault_task_changed)
+            }
+        }
+    }
+
     fun resolve(note: Note, keepDraft: Boolean) {
         if (connection == null) return
         perform("競合の解決を保存できませんでした。") {

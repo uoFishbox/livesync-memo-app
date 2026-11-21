@@ -27,36 +27,55 @@ private val nonNoteIdPrefixes = listOf("_", "h:", "i:", "ix:", "ps:")
 
 private val datedNoteName = Regex("[0-9]{4}-[0-9]{2}-[0-9]{2}\\.md")
 
+internal data class NoteTaskList(
+    val items: List<NoteTask>,
+    val draftId: String?,
+    val remoteRevision: String?,
+)
+
 internal class VaultOverviewData(
     val dates: Map<LocalDate, List<NoteSummary>>,
     val hasNotes: Boolean,
     val pending: Int,
     val conflicts: Int,
     val rejected: Int,
+    val tasks: Map<String, NoteTaskList> = emptyMap(),
 )
 
 internal fun List<NoteSummary>.toVaultOverviewData(): VaultOverviewData {
     val dates = mutableMapOf<LocalDate, MutableList<NoteSummary>>()
+    val tasks = mutableMapOf<String, NoteTaskList>()
     var pending = 0
     var conflicts = 0
     var rejected = 0
     for (note in this) {
+        val date = note.path.dailyNoteDate()
+        if (note.taskTitles.isNotEmpty()) {
+            tasks[note.path] = NoteTaskList(
+                note.taskTitles.lines().map { it.toNoteTask(date) },
+                note.draftId,
+                note.remoteRevision,
+            )
+        }
         if (note.isPendingUpload) pending++
         when (note.issue) {
             CONFLICT, COUCH_CONFLICT -> conflicts++
             REJECTED -> rejected++
         }
 
-        val name = note.path.substringAfterLast('/')
-        if (!datedNoteName.matches(name)) continue
-        val date = try {
-            LocalDate.parse(name.removeSuffix(".md"))
-        } catch (_: DateTimeParseException) {
-            continue
-        }
-        dates.getOrPut(date) { mutableListOf() }.add(note)
+        if (date != null) dates.getOrPut(date) { mutableListOf() }.add(note)
     }
-    return VaultOverviewData(dates, isNotEmpty(), pending, conflicts, rejected)
+    return VaultOverviewData(dates, isNotEmpty(), pending, conflicts, rejected, tasks)
+}
+
+internal fun String.dailyNoteDate(): LocalDate? {
+    val name = substringAfterLast('/')
+    if (!datedNoteName.matches(name)) return null
+    return try {
+        LocalDate.parse(name.removeSuffix(".md"))
+    } catch (_: DateTimeParseException) {
+        null
+    }
 }
 
 internal fun VaultConnection.dailyNotePath(date: LocalDate): String = "$directoryPrefix$date.md"
@@ -107,6 +126,24 @@ internal class NoteRepository(private val database: NoteDatabase, private val cl
             val inFlight = uploading?.takeIf { it.scope == scope && it.path == path }
             current.stageDraft(body, source, inFlight).also { dao.save(it) }
         }
+    }
+
+    suspend fun completeTask(
+        connection: VaultConnection,
+        path: String,
+        tasks: NoteTaskList,
+        index: Int,
+    ): Boolean = database.withTransaction {
+        require(connection.includes(path))
+        val current = dao.find(connection.scope, path) ?: return@withTransaction false
+        if (current.draftId != tasks.draftId || current.remoteRevision != tasks.remoteRevision) {
+            return@withTransaction false
+        }
+        val task = tasks.items.getOrNull(index) ?: return@withTransaction false
+        val body = completeMarkdownTask(current.body, index, task.sourceText) ?: return@withTransaction false
+        val inFlight = uploading?.takeIf { it.scope == current.scope && it.path == path }
+        dao.save(current.stageDraft(body, current, inFlight).copy(issue = current.issue))
+        true
     }
 
     suspend fun resolve(note: Note, keepDraft: Boolean): Boolean = database.withTransaction {

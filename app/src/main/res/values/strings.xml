@@ -92,4 +92,16 @@
     <string name="vault_reset">リセット</string>
     <string name="vault_connect">接続</string>
     <string name="vault_checking_connection">接続を確認中</string>
+    <string name="vault_tasks">タスク</string>
+    <string name="vault_tasks_title">未完了のタスク</string>
+    <string name="vault_tasks_empty">未完了のタスクはありません</string>
+    <string name="vault_tasks_loading">タスクを読み込み中</string>
+    <string name="vault_task_complete_error">タスクを完了にできませんでした。</string>
+    <string name="vault_task_changed">ノートの内容が変わりました。最新の一覧でもう一度お試しください。</string>
+    <string name="vault_task_complete">「%1$s」を完了する</string>
+    <string name="vault_reminders_channel">タスクのリマインダー</string>
+    <string name="vault_reminders_due">予定時刻 %1$s %2$s</string>
+    <string name="vault_reminders_permissions">タスクの30分前に知らせるには、通知とアラームを許可してください。</string>
+    <string name="vault_reminders_allow_notifications">通知を許可</string>
+    <string name="vault_reminders_allow_alarms">アラームの設定を開く</string>
 </resources>
