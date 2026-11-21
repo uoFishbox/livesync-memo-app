@@ -2,6 +2,7 @@ package com.example.task_app
 
 import android.annotation.SuppressLint
 import android.content.Context
+import android.view.MotionEvent
 import android.webkit.JavascriptInterface
 import android.webkit.RenderProcessGoneDetail
 import android.webkit.WebResourceRequest
@@ -107,6 +108,19 @@ private class NoteEditorWebView(
             }
         }
         loadUrl(EDITOR_PAGE)
+    }
+
+    override fun dispatchTouchEvent(event: MotionEvent): Boolean {
+        val action = event.actionMasked
+        if (action == MotionEvent.ACTION_DOWN) {
+            // Keep swipes on CodeMirror in the WebView instead of the enclosing Compose list.
+            parent?.requestDisallowInterceptTouchEvent(true)
+        }
+        val handled = super.dispatchTouchEvent(event)
+        if (!handled || action == MotionEvent.ACTION_UP || action == MotionEvent.ACTION_CANCEL) {
+            parent?.requestDisallowInterceptTouchEvent(false)
+        }
+        return handled
     }
 
     fun show(note: Note?, edit: NoteEdit?) {
