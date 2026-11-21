@@ -1,6 +1,7 @@
 package com.example.task_app
 
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
@@ -24,47 +25,50 @@ import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.unit.dp
 
 @Composable
-internal fun VaultEditor(path: String, note: Note?, loading: Boolean, model: VaultViewModel) {
+internal fun VaultEditor(path: String?, reset: Int, note: Note?, loading: Boolean, model: VaultViewModel) {
     val edit = model.edit?.takeIf { it.path == path }
+    val hasNote = note != null || edit != null
+    val conflict = note?.takeIf { it.issue == CONFLICT && edit == null }
+    val document = if (path != null && hasNote && conflict == null) EditorDocument(path, reset) else null
     Column(
         Modifier.fillMaxSize().padding(horizontal = 16.dp),
         verticalArrangement = Arrangement.spacedBy(8.dp),
     ) {
-        when {
-            loading && edit == null -> VaultLoading(
-                stringResource(R.string.vault_loading_notes), Modifier.fillMaxWidth(),
-            )
-            note == null && edit == null -> Text(
-                stringResource(R.string.vault_note_removed), style = MaterialTheme.typography.bodyMedium,
-            )
-            else -> {
-                Row(
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(8.dp),
-                ) {
-                    EditorStatus(note, hasEdit = edit != null, modifier = Modifier.weight(1f))
-                    if (edit != null) {
-                        Button(onClick = model::save, enabled = !model.busy) {
-                            Text(stringResource(if (model.busy) R.string.vault_saving else R.string.vault_save))
-                        }
+        if (hasNote) {
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                EditorStatus(note, hasEdit = edit != null, modifier = Modifier.weight(1f))
+                if (edit != null) {
+                    Button(onClick = model::save, enabled = !model.busy) {
+                        Text(stringResource(if (model.busy) R.string.vault_saving else R.string.vault_save))
                     }
                 }
-                val bodyModifier = Modifier.weight(1f).fillMaxWidth()
-                if (note?.issue == CONFLICT && edit == null) {
-                    ConflictPanel(note, model, bodyModifier)
-                } else {
-                    CodeMirrorEditor(
-                        note = note,
-                        edit = edit,
-                        onEdit = { source, body -> model.edit(source, path, body) },
-                        modifier = bodyModifier.clip(MaterialTheme.shapes.large),
-                    )
-                    if (note?.issue == REJECTED || note?.issue == COUCH_CONFLICT) {
-                        OutlinedButton(onClick = { model.retry(note) }, enabled = !model.busy && edit == null) {
-                            Text(stringResource(R.string.vault_retry))
-                        }
-                    }
-                }
+            }
+        }
+        Box(Modifier.weight(1f).fillMaxWidth()) {
+            CodeMirrorEditor(
+                document = document,
+                note = note,
+                edit = edit,
+                onEdit = model::edit,
+                modifier = Modifier.matchParentSize().clip(MaterialTheme.shapes.large),
+            )
+            when {
+                path == null -> Unit
+                loading && edit == null -> VaultLoading(
+                    stringResource(R.string.vault_loading_notes), Modifier.fillMaxWidth(),
+                )
+                !hasNote -> Text(
+                    stringResource(R.string.vault_note_removed), style = MaterialTheme.typography.bodyMedium,
+                )
+                conflict != null -> ConflictPanel(conflict, model, Modifier.fillMaxSize())
+            }
+        }
+        if (note?.issue == REJECTED || note?.issue == COUCH_CONFLICT) {
+            OutlinedButton(onClick = { model.retry(note) }, enabled = !model.busy && edit == null) {
+                Text(stringResource(R.string.vault_retry))
             }
         }
     }

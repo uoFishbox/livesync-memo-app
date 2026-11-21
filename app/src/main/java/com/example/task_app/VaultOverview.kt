@@ -11,6 +11,7 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.padding
@@ -31,7 +32,6 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.mutableStateOf
@@ -61,7 +61,7 @@ internal fun VaultOverview(
     busy: Boolean,
     error: String?,
     editedPath: String?,
-    editor: @Composable (String) -> Unit,
+    editor: @Composable (String?, Int) -> Unit,
     onDiscard: () -> Unit,
     onCreate: (LocalDate) -> Unit,
     onSettings: () -> Unit,
@@ -88,22 +88,20 @@ internal fun VaultOverview(
             BoxWithConstraints(Modifier.weight(1f).fillMaxWidth()) {
                 val minimumEditorHeight = minOf(160.dp, maxHeight / 2)
                 val calendarAreaMaxHeight = if (path == null) maxHeight else maxHeight - minimumEditorHeight
-                Column(
-                    modifier = Modifier.fillMaxSize(),
-                    verticalArrangement = Arrangement.spacedBy(12.dp),
-                ) {
-                    if (path != null) {
-                        Box(
-                            Modifier.weight(1f).fillMaxWidth()
-                                // Only account for the keyboard where it overlaps the editor.
-                                .recalculateWindowInsets()
-                                .imePadding(),
-                        ) {
-                            key(path, editorReset) { editor(path) }
-                        }
+                Column(Modifier.fillMaxSize()) {
+                    val editorSize = if (path == null) Modifier.height(0.dp) else Modifier.weight(1f)
+                    Box(
+                        editorSize.fillMaxWidth()
+                            // Only account for the keyboard where it overlaps the editor.
+                            .recalculateWindowInsets()
+                            .imePadding(),
+                    ) {
+                        editor(path, editorReset)
                     }
                     LazyColumn(
-                        modifier = Modifier.fillMaxWidth().heightIn(max = calendarAreaMaxHeight),
+                        modifier = Modifier.fillMaxWidth()
+                            .padding(top = if (path == null) 0.dp else 12.dp)
+                            .heightIn(max = calendarAreaMaxHeight),
                         verticalArrangement = Arrangement.spacedBy(12.dp),
                     ) {
                         item("calendar") {
@@ -451,7 +449,7 @@ private fun VaultOverviewPreview() {
             busy = false,
             error = null,
             editedPath = null,
-            editor = {
+            editor = { _, _ ->
                 Surface(
                     modifier = Modifier.fillMaxSize().padding(horizontal = 16.dp),
                     shape = MaterialTheme.shapes.large,

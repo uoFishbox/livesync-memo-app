@@ -26,12 +26,16 @@ import org.json.JSONObject
 private const val EDITOR_ORIGIN = "https://appassets.androidplatform.net/editor/"
 private const val EDITOR_PAGE = EDITOR_ORIGIN + "index.html"
 private const val EDITOR_BRIDGE = "NativeNoteEditor"
+private const val EDITOR_READY_TIMEOUT_MS = 10_000L
+
+internal data class EditorDocument(val path: String, val reset: Int)
 
 @Composable
 internal fun CodeMirrorEditor(
+    document: EditorDocument?,
     note: Note?,
     edit: NoteEdit?,
-    onEdit: (Note?, String) -> Unit,
+    onEdit: (Note?, String, String) -> Unit,
     modifier: Modifier = Modifier,
 ) {
     val currentOnEdit by rememberUpdatedState(onEdit)
@@ -39,18 +43,19 @@ internal fun CodeMirrorEditor(
     val background = MaterialTheme.colorScheme.surface.toArgb()
     var failed by remember { mutableStateOf(false) }
     if (failed) {
-        VaultError(stringResource(R.string.vault_editor_load_error))
+        if (document != null) VaultError(stringResource(R.string.vault_editor_load_error))
         return
     }
 
     AndroidView(
         modifier = modifier,
         factory = { context ->
-            NoteEditorWebView(context, dark, { source, body -> currentOnEdit(source, body) }) { failed = true }
-                .apply { setBackgroundColor(background) }
+            NoteEditorWebView(
+                context, dark, { source, path, body -> currentOnEdit(source, path, body) },
+            ) { failed = true }.apply { setBackgroundColor(background) }
         },
         onRelease = NoteEditorWebView::release,
-        update = { it.show(note, edit) },
+        update = { it.show(document, note, edit) },
     )
 }
 
@@ -58,21 +63,34 @@ internal fun CodeMirrorEditor(
 private class NoteEditorWebView(
     context: Context,
     private val dark: Boolean,
-    private val onEdit: (Note?, String) -> Unit,
+    private val onEdit: (Note?, String, String) -> Unit,
     private val onFailure: () -> Unit,
 ) : WebView(context) {
-    private var ready = false
+    private data class Snapshot(
+        val id: Int,
+        val session: Int,
+        val document: EditorDocument,
+        val note: Note?,
+    )
+
+    private enum class PageState { Loading, Ready, Failed }
+
+    private var pageState = PageState.Loading
     private var released = false
+    private val readyTimeout = Runnable {
+        if (pageState == PageState.Loading) fail()
+    }
+    private var requestedDocument: EditorDocument? = null
     private var requestedNote: Note? = null
     private var requestedEdit: NoteEdit? = null
-    private var offered = false
-    private var offeredNote: Note? = null
-    private var displayedNote: Note? = null
+    private var offered: Snapshot? = null
+    private var displayed: Snapshot? = null
     private var version = 0
-    private val pendingNotes = mutableMapOf<Int, Note?>()
+    private val pending = mutableMapOf<Int, Snapshot>()
     private var savedBody: String? = null
 
     init {
+        visibility = INVISIBLE
         settings.javaScriptEnabled = true
         settings.allowFileAccess = false
         settings.allowContentAccess = false
@@ -90,24 +108,13 @@ private class NoteEditorWebView(
                 return WebResourceResponse(type, "UTF-8", context.assets.open(asset))
             }
 
-            override fun onPageFinished(view: WebView, url: String) {
-                if (url != EDITOR_PAGE || released) return
-                evaluateJavascript("typeof NoteEditor === 'object'") { loaded ->
-                    if (released) return@evaluateJavascript
-                    if (loaded != "true") {
-                        onFailure()
-                    } else {
-                        ready = true
-                        sendDocument()
-                    }
-                }
-            }
-
             override fun onRenderProcessGone(view: WebView, detail: RenderProcessGoneDetail): Boolean {
-                if (!released) onFailure()
+                fail()
                 return true
             }
         }
+        // A script that fails to initialize may never call onReady.
+        postDelayed(readyTimeout, EDITOR_READY_TIMEOUT_MS)
         loadUrl(EDITOR_PAGE)
     }
 
@@ -124,53 +131,100 @@ private class NoteEditorWebView(
         return handled
     }
 
-    fun show(note: Note?, edit: NoteEdit?) {
-        if (requestedEdit != null && edit == null) savedBody = requestedEdit?.body
+    fun show(document: EditorDocument?, note: Note?, edit: NoteEdit?) {
+        if (requestedDocument != document) {
+            offered = null
+            savedBody = null
+        } else if (requestedEdit != null && edit == null) {
+            savedBody = requestedEdit?.body
+        }
+        requestedDocument = document
         requestedNote = note
         requestedEdit = edit
+        updateVisibility()
         sendDocument()
     }
 
     private fun sendDocument() {
-        if (!ready || released) return
+        if (released || pageState != PageState.Ready) return
+        val document = requestedDocument ?: return
         val note = requestedNote
         val edit = requestedEdit
         val saved = savedBody
-        if (offered && (edit != null || (offeredNote == note && saved == null))) return
-        offered = true
-        offeredNote = note
-        savedBody = null
+        val previous = offered
+        if (previous != null && (edit != null || (previous.note == note && saved == null))) return
         val id = ++version
-        pendingNotes[id] = note
+        val session = previous?.session ?: id
+        val snapshot = Snapshot(id, session, document, note)
+        offered = snapshot
+        savedBody = null
+        pending[id] = snapshot
         val stored = note?.body.orEmpty()
         val body = edit?.body ?: stored
         evaluateJavascript(
-            "NoteEditor.sync($id,${JSONObject.quote(body)},${JSONObject.quote(stored)}," +
+            "NoteEditor.sync($id,$session,${JSONObject.quote(body)},${JSONObject.quote(stored)}," +
                 "${saved?.let(JSONObject::quote) ?: "null"},$dark)",
             null,
         )
     }
 
+    private fun updateVisibility() {
+        val current = displayed
+        // A previous document may still be visible inside WebView until JavaScript confirms the switch.
+        val show = current != null && current.document == requestedDocument && current.session == offered?.session
+        if (!show && hasFocus()) clearFocus()
+        visibility = if (show) VISIBLE else INVISIBLE
+    }
+
+    private fun fail() {
+        if (released || pageState == PageState.Failed) return
+        pageState = PageState.Failed
+        removeCallbacks(readyTimeout)
+        onFailure()
+    }
+
     fun release() {
         released = true
+        removeCallbacks(readyTimeout)
         removeJavascriptInterface(EDITOR_BRIDGE)
         destroy()
     }
 
     private inner class Bridge {
+        @JavascriptInterface
+        fun onReady() {
+            post {
+                if (released || pageState != PageState.Loading) return@post
+                pageState = PageState.Ready
+                removeCallbacks(readyTimeout)
+                sendDocument()
+            }
+        }
+
         // Acknowledgements and edits share the main queue, so each edit uses the note it displayed.
         @JavascriptInterface
         fun onSync(id: Int, applied: Boolean) {
             post {
                 if (released) return@post
-                val note = pendingNotes.remove(id)
-                if (applied) displayedNote = note
+                val snapshot = pending.remove(id) ?: return@post
+                if (applied) {
+                    displayed = snapshot
+                    updateVisibility()
+                }
             }
         }
 
         @JavascriptInterface
-        fun onEdit(body: String) {
-            post { if (!released) onEdit(displayedNote, body) }
+        fun onEdit(id: Int, body: String) {
+            post {
+                if (released) return@post
+                val snapshot = displayed ?: return@post
+                if (snapshot.id == id && snapshot.document == requestedDocument &&
+                    snapshot.session == offered?.session
+                ) {
+                    onEdit(snapshot.note, snapshot.document.path, body)
+                }
+            }
         }
     }
 }
