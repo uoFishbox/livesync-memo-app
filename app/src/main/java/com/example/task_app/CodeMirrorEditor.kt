@@ -37,6 +37,8 @@ internal fun CodeMirrorEditor(
     edit: NoteEdit?,
     onEdit: (Note?, String, String) -> Unit,
     modifier: Modifier = Modifier,
+    // Hides the WebView when no note may be shown, without destroying its state.
+    hidden: Boolean = false,
 ) {
     val currentOnEdit by rememberUpdatedState(onEdit)
     val dark = isSystemInDarkTheme()
@@ -55,7 +57,7 @@ internal fun CodeMirrorEditor(
             ) { failed = true }.apply { setBackgroundColor(background) }
         },
         onRelease = NoteEditorWebView::release,
-        update = { it.show(document, note, edit) },
+        update = { it.show(document, note, edit, hidden) },
     )
 }
 
@@ -88,6 +90,7 @@ private class NoteEditorWebView(
     private var version = 0
     private val pending = mutableMapOf<Int, Snapshot>()
     private var savedBody: String? = null
+    private var hidden = false
 
     init {
         visibility = INVISIBLE
@@ -131,7 +134,8 @@ private class NoteEditorWebView(
         return handled
     }
 
-    fun show(document: EditorDocument?, note: Note?, edit: NoteEdit?) {
+    fun show(document: EditorDocument?, note: Note?, edit: NoteEdit?, hidden: Boolean) {
+        this.hidden = hidden
         if (requestedDocument != document) {
             offered = null
             savedBody = null
@@ -160,18 +164,17 @@ private class NoteEditorWebView(
         savedBody = null
         pending[id] = snapshot
         val stored = note?.body.orEmpty()
-        val body = edit?.body ?: stored
+        val edited = edit?.body?.takeUnless { it == stored }
         evaluateJavascript(
-            "NoteEditor.sync($id,$session,${JSONObject.quote(body)},${JSONObject.quote(stored)}," +
+            "NoteEditor.sync($id,$session,${JSONObject.quote(stored)},${edited?.let(JSONObject::quote) ?: "null"}," +
                 "${saved?.let(JSONObject::quote) ?: "null"},$dark)",
             null,
         )
     }
 
     private fun updateVisibility() {
-        val current = displayed
-        // A previous document may still be visible inside WebView until JavaScript confirms the switch.
-        val show = current != null && current.document == requestedDocument && current.session == offered?.session
+        // The last rendered note stays on screen while the next one loads, so the editor area never blanks out.
+        val show = !hidden && (displayed != null || requestedDocument != null)
         if (!show && hasFocus()) clearFocus()
         visibility = if (show) VISIBLE else INVISIBLE
     }

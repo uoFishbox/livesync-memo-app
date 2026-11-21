@@ -39,7 +39,6 @@
     <string name="vault_sync_connection_error">通信エラー</string>
     <string name="vault_sync_other_error">同期処理のエラー</string>
     <string name="vault_loading_settings">接続設定を読み込み中</string>
-    <string name="vault_loading_notes">ノートを読み込み中</string>
     <string name="vault_root_folder">Vault 直下</string>
     <string name="vault_note_conflict">競合あり</string>
     <string name="vault_note_couch_conflict">Obsidian 側で競合</string>

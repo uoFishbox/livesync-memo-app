@@ -54,7 +54,8 @@ function show(body, dark) {
 }
 
 window.NoteEditor = {
-    sync(id, session, body, storedBody, savedBody, dark) {
+    sync(id, session, storedBody, editedBody, savedBody, dark) {
+        let body = editedBody ?? storedBody
         if (displayedSession !== session) {
             show(body, dark)
             baseline = storedBody

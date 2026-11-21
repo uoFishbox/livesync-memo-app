@@ -115,22 +115,16 @@ internal fun VaultOverview(
                                 },
                             )
                         }
-                        if (path == null) {
+                        // Stay empty while notes load instead of showing a placeholder that may be wrong.
+                        if (path == null && !loadingNotes) {
                             item("empty-date") {
                                 Column(Modifier.padding(horizontal = 16.dp)) {
-                                    if (loadingNotes) {
-                                        VaultLoading(
-                                            stringResource(R.string.vault_loading_notes),
-                                            Modifier.fillMaxWidth(),
-                                        )
-                                    } else {
-                                        Text(
-                                            stringResource(R.string.vault_calendar_empty_date),
-                                            style = MaterialTheme.typography.bodyMedium,
-                                        )
-                                        TextButton(onClick = { onCreate(selectedDate) }, enabled = !busy) {
-                                            Text(stringResource(R.string.vault_calendar_create))
-                                        }
+                                    Text(
+                                        stringResource(R.string.vault_calendar_empty_date),
+                                        style = MaterialTheme.typography.bodyMedium,
+                                    )
+                                    TextButton(onClick = { onCreate(selectedDate) }, enabled = !busy) {
+                                        Text(stringResource(R.string.vault_calendar_create))
                                     }
                                 }
                             }

@@ -30,6 +30,7 @@ internal fun VaultEditor(path: String?, reset: Int, note: Note?, loading: Boolea
     val hasNote = note != null || edit != null
     val conflict = note?.takeIf { it.issue == CONFLICT && edit == null }
     val document = if (path != null && hasNote && conflict == null) EditorDocument(path, reset) else null
+    val removed = path != null && !hasNote && !loading
     Column(
         Modifier.fillMaxSize().padding(horizontal = 16.dp),
         verticalArrangement = Arrangement.spacedBy(8.dp),
@@ -53,14 +54,13 @@ internal fun VaultEditor(path: String?, reset: Int, note: Note?, loading: Boolea
                 note = note,
                 edit = edit,
                 onEdit = model::edit,
+                // Keep the last rendered note on screen while the next one loads.
+                hidden = path == null || conflict != null || removed,
                 modifier = Modifier.matchParentSize().clip(MaterialTheme.shapes.large),
             )
             when {
                 path == null -> Unit
-                loading && edit == null -> VaultLoading(
-                    stringResource(R.string.vault_loading_notes), Modifier.fillMaxWidth(),
-                )
-                !hasNote -> Text(
+                removed -> Text(
                     stringResource(R.string.vault_note_removed), style = MaterialTheme.typography.bodyMedium,
                 )
                 conflict != null -> ConflictPanel(conflict, model, Modifier.fillMaxSize())
