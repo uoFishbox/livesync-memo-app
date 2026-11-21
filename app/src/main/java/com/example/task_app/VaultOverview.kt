@@ -11,7 +11,6 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.padding
@@ -94,12 +93,13 @@ internal fun VaultOverview(
     VaultLayout(error = error) { modifier ->
         Column(modifier) {
             BoxWithConstraints(Modifier.weight(1f).fillMaxWidth()) {
+                // Keep the calendar anchored at the bottom of the screen, so it does not jump when the
+                // selected date has no note: the editor area keeps its space even while it is empty.
                 val minimumEditorHeight = minOf(160.dp, maxHeight / 2)
-                val calendarAreaMaxHeight = if (path == null) maxHeight else maxHeight - minimumEditorHeight
+                val calendarAreaMaxHeight = maxHeight - minimumEditorHeight
                 Column(Modifier.fillMaxSize()) {
-                    val editorSize = if (path == null) Modifier.height(0.dp) else Modifier.weight(1f)
                     Box(
-                        editorSize.fillMaxWidth()
+                        Modifier.weight(1f).fillMaxWidth()
                             // Only account for the keyboard where it overlaps the editor.
                             .recalculateWindowInsets()
                             .imePadding(),
@@ -108,22 +108,13 @@ internal fun VaultOverview(
                     }
                     LazyColumn(
                         modifier = Modifier.fillMaxWidth()
-                            .padding(top = if (path == null) 0.dp else 12.dp)
+                            .padding(top = 12.dp)
                             .heightIn(max = calendarAreaMaxHeight),
                         verticalArrangement = Arrangement.spacedBy(12.dp),
                     ) {
-                        item("calendar") {
-                            VaultCalendar(
-                                noteDates = overview?.dates?.keys.orEmpty(),
-                                selectedDate = selectedDate,
-                                today = today,
-                                busy = busy,
-                                onSelect = { date ->
-                                    if (date != selectedDate) leaveNote { selectedDay = date.toEpochDay() }
-                                },
-                            )
-                        }
                         // Stay empty while notes load instead of showing a placeholder that may be wrong.
+                        // These actions sit above the calendar so that the calendar keeps its place above
+                        // the bottom bar, whether the selected date has a note or not.
                         if (path == null && !loadingNotes) {
                             item("empty-date") {
                                 Column(Modifier.padding(horizontal = 16.dp)) {
@@ -136,6 +127,17 @@ internal fun VaultOverview(
                                     }
                                 }
                             }
+                        }
+                        item("calendar") {
+                            VaultCalendar(
+                                noteDates = overview?.dates?.keys.orEmpty(),
+                                selectedDate = selectedDate,
+                                today = today,
+                                busy = busy,
+                                onSelect = { date ->
+                                    if (date != selectedDate) leaveNote { selectedDay = date.toEpochDay() }
+                                },
+                            )
                         }
                         if (notes.size > 1) {
                             items(notes, key = { it.path }) { note ->
