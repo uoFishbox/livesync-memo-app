@@ -1,6 +1,7 @@
 package com.example.task_app
 
 import androidx.activity.compose.BackHandler
+import androidx.annotation.StringRes
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -9,13 +10,16 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -34,6 +38,10 @@ internal fun VaultSettingsScreen(model: VaultViewModel) {
     val current = model.connection
     var replaceConnection by rememberSaveable { mutableStateOf(current == null) }
     var directory by rememberSaveable { mutableStateOf(current?.directory.orEmpty()) }
+    var confirmLocalDelete by rememberSaveable { mutableStateOf(false) }
+    var confirmResetSync by rememberSaveable { mutableStateOf(false) }
+    // A reset drops the connection while this screen stays composed, so keep the form derived.
+    val connect = current == null || replaceConnection
     val back = {
         if (replaceConnection) {
             replaceConnection = false
@@ -47,7 +55,7 @@ internal fun VaultSettingsScreen(model: VaultViewModel) {
     }
 
     VaultLayout(
-        title = stringResource(if (replaceConnection) R.string.vault_connect_title else R.string.vault_sync_settings),
+        title = stringResource(if (connect) R.string.vault_connect_title else R.string.vault_sync_settings),
         error = model.error,
         onBack = back.takeIf { current != null },
         backEnabled = !model.busy,
@@ -56,7 +64,7 @@ internal fun VaultSettingsScreen(model: VaultViewModel) {
             modifier.imePadding().verticalScroll(rememberScrollState()).padding(horizontal = 20.dp, vertical = 12.dp),
             verticalArrangement = Arrangement.spacedBy(12.dp),
         ) {
-            if (replaceConnection) {
+            if (connect) {
                 Text(
                     stringResource(R.string.vault_connect_hint),
                     style = MaterialTheme.typography.bodyMedium,
@@ -68,7 +76,7 @@ internal fun VaultSettingsScreen(model: VaultViewModel) {
                 color = MaterialTheme.colorScheme.surface,
             ) {
                 Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                    if (replaceConnection) {
+                    if (connect) {
                         ConnectionFields(directory, onDirectoryChange = { directory = it }, model = model)
                     } else {
                         FolderField(directory, { directory = it }, enabled = !model.busy)
@@ -83,7 +91,7 @@ internal fun VaultSettingsScreen(model: VaultViewModel) {
                     if (model.busy) LinearProgressIndicator(Modifier.fillMaxWidth())
                 }
             }
-            if (!replaceConnection) {
+            if (!connect) {
                 OutlinedButton(
                     onClick = {
                         replaceConnection = true
@@ -94,9 +102,89 @@ internal fun VaultSettingsScreen(model: VaultViewModel) {
                 ) {
                     Text(stringResource(R.string.vault_change_endpoint))
                 }
+                Text(
+                    stringResource(R.string.vault_data_management),
+                    style = MaterialTheme.typography.titleSmall,
+                    modifier = Modifier.padding(start = 4.dp, top = 8.dp),
+                )
+                Surface(
+                    shape = MaterialTheme.shapes.large,
+                    color = MaterialTheme.colorScheme.surface,
+                ) {
+                    Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                        DestructiveButton(
+                            label = R.string.vault_delete_local_data,
+                            enabled = !model.busy,
+                        ) { confirmLocalDelete = true }
+                        DestructiveButton(
+                            label = R.string.vault_reset_sync_settings,
+                            enabled = !model.busy,
+                        ) { confirmResetSync = true }
+                    }
+                }
             }
         }
     }
+
+    if (confirmLocalDelete) {
+        ConfirmationDialog(
+            title = R.string.vault_delete_local_data_title,
+            body = R.string.vault_delete_local_data_body,
+            confirm = R.string.vault_delete,
+            onDismiss = { confirmLocalDelete = false },
+            onConfirm = {
+                confirmLocalDelete = false
+                model.clearLocalNotes()
+            },
+        )
+    }
+    if (confirmResetSync) {
+        ConfirmationDialog(
+            title = R.string.vault_reset_sync_settings_title,
+            body = R.string.vault_reset_sync_settings_body,
+            confirm = R.string.vault_reset,
+            onDismiss = { confirmResetSync = false },
+            onConfirm = {
+                confirmResetSync = false
+                model.resetSyncSettings()
+            },
+        )
+    }
+}
+
+@Composable
+private fun DestructiveButton(@StringRes label: Int, enabled: Boolean, onClick: () -> Unit) {
+    OutlinedButton(
+        onClick = onClick,
+        enabled = enabled,
+        modifier = Modifier.fillMaxWidth(),
+        colors = ButtonDefaults.outlinedButtonColors(contentColor = MaterialTheme.colorScheme.error),
+    ) {
+        Text(stringResource(label))
+    }
+}
+
+@Composable
+private fun ConfirmationDialog(
+    @StringRes title: Int,
+    @StringRes body: Int,
+    @StringRes confirm: Int,
+    onDismiss: () -> Unit,
+    onConfirm: () -> Unit,
+) {
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text(stringResource(title)) },
+        text = { Text(stringResource(body)) },
+        confirmButton = {
+            TextButton(onClick = onConfirm) {
+                Text(stringResource(confirm), color = MaterialTheme.colorScheme.error)
+            }
+        },
+        dismissButton = {
+            TextButton(onClick = onDismiss) { Text(stringResource(R.string.vault_cancel)) }
+        },
+    )
 }
 
 @Composable

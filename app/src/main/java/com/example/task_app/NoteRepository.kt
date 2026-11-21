@@ -177,6 +177,18 @@ internal class NoteRepository(private val database: NoteDatabase, private val cl
         }
     }
 
+    /**
+     * Drops every local note and the checkpoints of this database. The checkpoints must go so the
+     * next observation re-lists the Vault, while the network lock keeps a running sync from saving
+     * one back after the wipe.
+     */
+    suspend fun clearLocal(connection: VaultConnection) = network.withLock {
+        database.withTransaction {
+            dao.clear(connection.scope)
+            dao.clearCursors(connection.scope)
+        }
+    }
+
     suspend fun flush(connection: VaultConnection, onSending: () -> Unit) = network.withLock {
         val pending = dao.pending(connection.scope, connection.directoryPrefix)
         if (pending.isNotEmpty()) onSending()

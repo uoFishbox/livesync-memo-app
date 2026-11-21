@@ -58,6 +58,18 @@ internal class VaultSettings(context: Context) {
         }
     }
 
+    @Synchronized
+    fun clear() {
+        file.delete()
+        try {
+            KeyStore.getInstance("AndroidKeyStore").apply { load(null) }
+                .takeIf { it.containsAlias(alias) }
+                ?.deleteEntry(alias)
+        } catch (_: Exception) {
+            // The record is gone already, so a leftover key cannot reveal anything.
+        }
+    }
+
     private fun key(): SecretKey {
         val store = KeyStore.getInstance("AndroidKeyStore").apply { load(null) }
         return store.getKey(alias, null) as? SecretKey ?: KeyGenerator

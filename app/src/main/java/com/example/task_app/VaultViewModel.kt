@@ -100,6 +100,30 @@ internal class VaultViewModel(application: Application) : AndroidViewModel(appli
         }
     }
 
+    fun clearLocalNotes() {
+        val current = connection ?: return
+        perform(getApplication<Application>().getString(R.string.vault_delete_local_data_error)) {
+            discardEdit()
+            repository.clearLocal(current)
+            savedNote = null
+            lastSaveSource = null
+            // A fresh connection instance restarts the observer, which lists the Vault again.
+            connection = VaultConnection(current.setup, current.directory)
+        }
+    }
+
+    fun resetSyncSettings() {
+        perform(getApplication<Application>().getString(R.string.vault_reset_sync_settings_error)) {
+            discardEdit()
+            sync.clearConnection()
+            savedNote = null
+            lastSaveSource = null
+            lastRemoteCheckAt = null
+            endpointSettings = false
+            connection = null
+        }
+    }
+
     private suspend fun select(selected: VaultConnection) {
         sync.saveConnection(selected)
         lastRemoteCheckAt = null

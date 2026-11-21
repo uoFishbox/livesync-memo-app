@@ -79,6 +79,9 @@ interface NoteDao {
     @Query("DELETE FROM Note WHERE scope = :scope AND path = :path")
     suspend fun remove(scope: String, path: String)
 
+    @Query("DELETE FROM Note WHERE scope = :scope")
+    suspend fun clear(scope: String)
+
     @Query("SELECT value FROM SyncCursor WHERE scope = :scope")
     suspend fun cursor(scope: String): String?
 
@@ -86,6 +89,10 @@ interface NoteDao {
 
     @Query("DELETE FROM SyncCursor WHERE scope = :scope")
     suspend fun clearCursor(scope: String)
+
+    // Checkpoints are stored per folder, so a reset must also drop their folded scopes.
+    @Query("DELETE FROM SyncCursor WHERE scope = :scope OR substr(scope, 1, length(:scope) + 1) = :scope || '#'")
+    suspend fun clearCursors(scope: String)
 }
 
 internal val noteDatabaseMigration1To3 = object : Migration(1, 3) {

@@ -46,6 +46,12 @@ internal class VaultSync private constructor(context: Context) {
         uploadState.value = null
     }
 
+    suspend fun clearConnection() = activeConnection.withLock {
+        withContext(Dispatchers.IO) { settings.clear() }
+        uploadState.value = null
+        work.cancelUniqueWork(UPLOAD_WORK).await()
+    }
+
     suspend fun flush() = activeConnection.withLock {
         val connection = withContext(Dispatchers.IO) { settings.read() } ?: return@withLock
         val scope = connection.cursorScope

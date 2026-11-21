@@ -75,6 +75,17 @@
     <string name="vault_folder_example">例　Personal/Notes</string>
     <string name="vault_folder_hint">Vault 内の相対パスを入力します。空欄にするとすべてのフォルダが同期対象になります。</string>
     <string name="vault_change_endpoint">接続先を変更</string>
+    <string name="vault_data_management">データ管理</string>
+    <string name="vault_delete_local_data">ノートのローカルデータを削除</string>
+    <string name="vault_delete_local_data_title">ローカルのノートを削除しますか？</string>
+    <string name="vault_delete_local_data_body">端末に保存したノートと未送信の下書きをすべて削除します。Vault 側のノートは変更されず、次回の同期で再取得されます。</string>
+    <string name="vault_delete_local_data_error">ノートのローカルデータを削除できませんでした。</string>
+    <string name="vault_reset_sync_settings">同期設定をリセット</string>
+    <string name="vault_reset_sync_settings_title">同期設定をリセットしますか？</string>
+    <string name="vault_reset_sync_settings_body">端末に保存した接続先と認証情報を削除します。再接続には Setup URI とパスフレーズが必要です。</string>
+    <string name="vault_reset_sync_settings_error">同期設定をリセットできませんでした。</string>
+    <string name="vault_delete">削除</string>
+    <string name="vault_reset">リセット</string>
     <string name="vault_connect">接続</string>
     <string name="vault_checking_connection">接続を確認中</string>
 </resources>
