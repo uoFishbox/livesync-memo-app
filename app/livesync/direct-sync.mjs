@@ -10,20 +10,22 @@ const statusError = (status, message) => Object.assign(new Error(message), { sta
 
 export function createSyncClient(transport) {
     let manipulator
-    let pendingId
+    let pendingWrite
 
     async function fetch(url, options) {
         const request = new Request(url, options)
         // Initialisation must not create or migrate the user's database. Commonlib also
         // uses POST for reads by key, and content-addressed Chunk writes use _bulk_docs.
         if (!['GET', 'HEAD'].includes(request.method)) {
-            const target = decodeURIComponent(new URL(request.url).pathname.split('/').pop())
+            const targetUrl = new URL(request.url)
+            const target = decodeURIComponent(targetUrl.pathname.split('/').pop())
             const json = request.body ? await request.clone().json() : null
             const readByKey = request.method === 'POST' &&
                 ['_all_docs', '_bulk_get', '_find', '_revs_diff'].includes(target)
-            const noteWrite = request.method === 'PUT' && pendingId && target === pendingId &&
-                json?._id === pendingId && typeof json?._rev === 'string'
-            const chunkWrite = request.method === 'POST' && pendingId && target === '_bulk_docs' &&
+            const noteWrite = request.method === 'PUT' && pendingWrite && target === pendingWrite.id &&
+                json?._id === pendingWrite.id && json._rev === pendingWrite.revision &&
+                !targetUrl.searchParams.has('rev') && targetUrl.searchParams.get('new_edits') !== 'false'
+            const chunkWrite = request.method === 'POST' && pendingWrite && target === '_bulk_docs' &&
                 Array.isArray(json?.docs) && json.docs.every(doc => doc._id?.startsWith('h:') && doc.type === 'leaf')
             if (!readByKey && !noteWrite && !chunkWrite) {
                 return new Response(JSON.stringify({ error: 'forbidden', reason: 'Read-only setup' }), {
@@ -107,33 +109,33 @@ export function createSyncClient(transport) {
             const tombstone = result.rows[0]?.value
             if (tombstone?.deleted) meta = { _deleted: true, _rev: tombstone.rev }
         }
-        if (!meta || meta._conflicts?.length) {
-            throw statusError(meta?._conflicts?.length ? 409 : 412, 'Remote revision changed')
-        }
-        const deleted = isDeleted(meta)
-        if (!deleted) {
+        if (meta?._conflicts?.length) throw statusError(409, 'Remote revision changed')
+        const live = meta && !isDeleted(meta)
+        if (live) {
             const current = await readBody(meta)
             if (current && current.body === body) return { id, revision: meta._rev }
         }
-        if (deleted ? base !== null : base !== meta._rev) throw statusError(412, 'Remote revision changed')
+        if (base !== (live ? meta._rev : null)) throw statusError(412, 'Remote revision changed')
 
         const data = new Blob([body], { type: 'text/plain' })
         if (data.size > limit) throw statusError(413, 'Markdown is too large')
         const now = Date.now()
-        pendingId = id
+        const revision = meta?._rev
+        pendingWrite = { id, revision }
         try {
+            // An absent revision is omitted by PouchDB, so CouchDB rejects a concurrent creation.
             const result = await manipulator.liveSyncLocalDB.putDBEntryWithLiveBaseRevision({
-                _id: id, path, data, ctime: meta.ctime || now, mtime: now, size: data.size,
+                _id: id, path, data, ctime: meta?.ctime || now, mtime: now, size: data.size,
                 type: 'plain', datatype: 'plain', eden: {}, children: [],
-            }, meta._rev)
+            }, revision)
             if (!result?.rev) {
                 const latest = await metadata(path)
-                if (latest?._rev !== meta._rev) throw statusError(412, 'Remote revision changed')
+                if (latest?._rev !== revision) throw statusError(412, 'Remote revision changed')
                 throw statusError(503, 'CouchDB did not confirm the save')
             }
             return { id, revision: result.rev }
         } finally {
-            pendingId = undefined
+            pendingWrite = undefined
         }
     }
 

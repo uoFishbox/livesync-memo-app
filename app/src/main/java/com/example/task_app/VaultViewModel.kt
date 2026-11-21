@@ -6,6 +6,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
+import java.time.LocalDate
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.Flow
@@ -89,6 +90,16 @@ internal class VaultViewModel(application: Application) : AndroidViewModel(appli
         this.path = path
         edit = null
         error = null
+    }
+
+    fun createDailyNote(date: LocalDate) {
+        val connection = connection ?: return
+        val path = connection.dailyNotePath(date)
+        perform(getApplication<Application>().getString(R.string.vault_calendar_create_error)) {
+            val created = repository.createDailyNote(connection, path)
+            open(path)
+            if (created) upload()
+        }
     }
 
     fun edit(note: Note?, path: String, body: String) {

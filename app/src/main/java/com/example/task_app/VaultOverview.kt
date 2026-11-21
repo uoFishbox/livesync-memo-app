@@ -6,7 +6,6 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
@@ -14,38 +13,34 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.foundation.text.KeyboardActions
-import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedTextField
-import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
-import androidx.compose.ui.semantics.heading
-import androidx.compose.ui.semantics.semantics
-import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.text.input.ImeAction
-import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
 import com.example.task_app.ui.theme.TaskappTheme
+import java.time.LocalDate
 import java.util.Date
 
 @Composable
@@ -53,76 +48,88 @@ internal fun VaultOverview(
     directory: String,
     status: RemoteSyncStatus,
     uploadStatus: UploadSyncStatus,
-    lastRemoteCheckAt: Long?,
-    notes: List<Note>?,
+    readLastRemoteCheckAt: () -> Long?,
+    overview: VaultOverviewData?,
+    loadingNotes: Boolean,
+    busy: Boolean,
     error: String?,
+    noteBody: @Composable (String) -> String?,
     onOpen: (String) -> Unit,
+    onCreate: (LocalDate) -> Unit,
     onSettings: () -> Unit,
+    today: LocalDate = LocalDate.now(),
 ) {
-    var query by rememberSaveable { mutableStateOf("") }
-    val search = query.trim()
-    val shownNotes = remember(notes, search) {
-        if (search.isEmpty()) notes else notes?.filter { it.path.contains(search, ignoreCase = true) }
-    }
-    val awaitingFirstReceive = notes.isNullOrEmpty() && lastRemoteCheckAt == null
-    val colors = MaterialTheme.colorScheme
-    VaultLayout(
-        title = stringResource(R.string.vault_title),
-        error = error,
-        action = {
-            IconButton(onClick = onSettings, modifier = Modifier.padding(end = 8.dp)) {
-                Icon(
-                    painterResource(R.drawable.ic_vault_settings),
-                    contentDescription = stringResource(R.string.vault_sync_settings),
-                    tint = colors.primary,
-                )
-            }
-        },
-    ) { modifier ->
-        LazyColumn(
-            modifier = modifier,
-            contentPadding = PaddingValues(start = 20.dp, top = 8.dp, end = 20.dp, bottom = 20.dp),
-            verticalArrangement = Arrangement.spacedBy(8.dp),
-        ) {
-            item {
-                SyncSummary(directory, status, uploadStatus, lastRemoteCheckAt, notes)
-            }
-            item {
-                NoteSearch(query, onQueryChange = { query = it })
-            }
-            item {
-                Row(
-                    modifier = Modifier.fillMaxWidth().padding(top = 8.dp, bottom = 4.dp),
-                    horizontalArrangement = Arrangement.spacedBy(12.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
-                    Text(
-                        text = stringResource(
-                            if (search.isEmpty()) R.string.vault_notes_heading else R.string.vault_search_results,
-                        ),
-                        modifier = Modifier.weight(1f).semantics { heading() },
-                        style = MaterialTheme.typography.titleMedium,
-                        fontWeight = FontWeight.SemiBold,
+    var selectedDay by rememberSaveable { mutableStateOf(today.toEpochDay()) }
+    val selectedDate = LocalDate.ofEpochDay(selectedDay)
+    val notes = overview?.dates?.get(selectedDate).orEmpty()
+
+    VaultLayout(error = error) { modifier ->
+        Column(modifier) {
+            LazyColumn(
+                modifier = Modifier.weight(1f).fillMaxWidth(),
+                verticalArrangement = Arrangement.spacedBy(12.dp),
+            ) {
+                item("calendar") {
+                    VaultCalendar(
+                        noteDates = overview?.dates?.keys.orEmpty(),
+                        selectedDate = selectedDate,
+                        today = today,
+                        busy = busy,
+                        onSelect = { selectedDay = it.toEpochDay() },
                     )
-                    if (shownNotes != null) {
-                        Text(
-                            stringResource(R.string.vault_note_count, shownNotes.size),
-                            color = colors.onSurfaceVariant,
-                            style = MaterialTheme.typography.labelMedium,
-                        )
+                }
+                item("selected-date") {
+                    Text(
+                        calendarDateLabel(selectedDate),
+                        modifier = Modifier.padding(horizontal = 16.dp),
+                        style = MaterialTheme.typography.titleMedium,
+                    )
+                }
+                if (notes.isEmpty()) {
+                    item("empty-date") {
+                        Column(Modifier.padding(horizontal = 16.dp)) {
+                            if (loadingNotes) {
+                                VaultLoading(
+                                    stringResource(R.string.vault_loading_notes),
+                                    Modifier.fillMaxWidth(),
+                                )
+                            } else {
+                                Text(
+                                    stringResource(R.string.vault_calendar_empty_date),
+                                    style = MaterialTheme.typography.bodyMedium,
+                                )
+                                TextButton(onClick = { onCreate(selectedDate) }, enabled = !busy) {
+                                    Text(stringResource(R.string.vault_calendar_create))
+                                }
+                            }
+                        }
+                    }
+                }
+                items(notes, key = { it.path }) { note ->
+                    Column(Modifier.padding(horizontal = 16.dp)) {
+                        NoteRow(note, enabled = !busy) { onOpen(note.path) }
+                        val body = noteBody(note.path)
+                        if (body != null) {
+                            SelectionContainer(Modifier.padding(horizontal = 12.dp, vertical = 8.dp)) {
+                                Text(
+                                    body.ifBlank { stringResource(R.string.vault_calendar_blank_note) },
+                                    style = MaterialTheme.typography.bodyMedium.copy(fontFamily = FontFamily.Monospace),
+                                )
+                            }
+                        }
                     }
                 }
             }
-            when {
-                shownNotes == null || (awaitingFirstReceive && status !is RemoteSyncStatus.Retrying) -> item {
-                    VaultLoading(
-                        stringResource(R.string.vault_loading_notes),
-                        Modifier.fillMaxWidth().padding(vertical = 32.dp),
+            Row(
+                modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 4.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                SyncSummary(directory, status, uploadStatus, readLastRemoteCheckAt, overview, Modifier.weight(1f))
+                IconButton(onClick = onSettings, enabled = !busy) {
+                    Icon(
+                        painterResource(R.drawable.ic_vault_settings),
+                        contentDescription = stringResource(R.string.vault_sync_settings),
                     )
-                }
-                shownNotes.isEmpty() && !awaitingFirstReceive -> item { EmptyNotes(search.isNotEmpty()) }
-                else -> items(shownNotes, key = { it.path }) { note ->
-                    NoteRow(note, onClick = { onOpen(note.path) })
                 }
             }
         }
@@ -134,9 +141,11 @@ private fun SyncSummary(
     directory: String,
     status: RemoteSyncStatus,
     uploadStatus: UploadSyncStatus,
-    lastRemoteCheckAt: Long?,
-    notes: List<Note>?,
+    readLastRemoteCheckAt: () -> Long?,
+    overview: VaultOverviewData?,
+    modifier: Modifier,
 ) {
+    var showDetails by rememberSaveable { mutableStateOf(false) }
     val colors = MaterialTheme.colorScheme
     val typography = MaterialTheme.typography
     val receiveLabel = when (status) {
@@ -147,98 +156,145 @@ private fun SyncSummary(
         RemoteSyncStatus.Current -> stringResource(R.string.vault_receive_current)
         is RemoteSyncStatus.Retrying -> stringResource(R.string.vault_receive_failed)
     }
-    val (pending, conflicts, rejected) = remember(notes) {
-        Triple(
-            notes.orEmpty().count { it.draftId != null && it.issue == null },
-            notes.orEmpty().count { it.issue == CONFLICT || it.issue == COUCH_CONFLICT },
-            notes.orEmpty().count { it.issue == REJECTED },
-        )
-    }
+    val pending = overview?.pending ?: 0
+    val conflicts = overview?.conflicts ?: 0
+    val rejected = overview?.rejected ?: 0
+    val failedUpload = (uploadStatus as? UploadSyncStatus.Failed)?.takeIf { pending > 0 }
+    val showUploadIssues = uploadStatus != UploadSyncStatus.Sending && (conflicts > 0 || rejected > 0)
     val uploadLabel = when {
+        failedUpload != null -> stringResource(R.string.vault_upload_failed_summary)
         uploadStatus == UploadSyncStatus.Sending && pending > 0 ->
             stringResource(R.string.vault_upload_sending_count, pending)
         uploadStatus == UploadSyncStatus.Sending -> stringResource(R.string.vault_upload_sending)
-        notes == null -> stringResource(R.string.vault_upload_checking)
+        overview == null -> stringResource(R.string.vault_upload_checking)
+        showUploadIssues -> stringResource(R.string.vault_upload_attention)
         pending > 0 -> stringResource(R.string.vault_upload_pending_count, pending)
-        conflicts > 0 || rejected > 0 -> stringResource(R.string.vault_upload_attention)
         else -> stringResource(R.string.vault_upload_clear)
     }
 
     Surface(
-        modifier = Modifier.fillMaxWidth(),
-        color = colors.primaryContainer,
-        contentColor = colors.onPrimaryContainer,
-        shape = RoundedCornerShape(24.dp),
+        onClick = { showDetails = true },
+        modifier = modifier,
+        color = colors.surfaceContainer,
+        contentColor = colors.onSurfaceVariant,
+        shape = MaterialTheme.shapes.medium,
     ) {
-        Column(
-            modifier = Modifier.padding(horizontal = 18.dp, vertical = 16.dp),
-            verticalArrangement = Arrangement.spacedBy(10.dp),
+        Row(
+            modifier = Modifier.heightIn(min = 48.dp).padding(horizontal = 12.dp, vertical = 6.dp),
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+            verticalAlignment = Alignment.CenterVertically,
         ) {
-            Column(verticalArrangement = Arrangement.spacedBy(3.dp)) {
-                Text(stringResource(R.string.vault_sync_folder), style = typography.labelMedium)
+            Column(Modifier.weight(1f)) {
                 Text(
-                    directory.ifEmpty { stringResource(R.string.vault_all_folders) },
-                    style = typography.titleLarge,
-                    fontWeight = FontWeight.SemiBold,
-                    maxLines = 2,
-                    overflow = TextOverflow.Ellipsis,
+                    receiveLabel,
+                    color = if (status is RemoteSyncStatus.Retrying) colors.error else colors.onSurfaceVariant,
+                    style = typography.labelMedium,
+                )
+                Text(
+                    uploadLabel,
+                    color = if (failedUpload != null || showUploadIssues) colors.error else colors.onSurfaceVariant,
+                    style = typography.labelMedium,
                 )
             }
-            Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                Text(receiveLabel, style = typography.titleSmall)
-                when (status) {
-                    RemoteSyncStatus.Checking, RemoteSyncStatus.Listing ->
-                        LinearProgressIndicator(Modifier.fillMaxWidth())
-                    is RemoteSyncStatus.Applying ->
-                        LinearProgressIndicator(
-                            progress = { status.completed.toFloat() / status.total },
-                            modifier = Modifier.fillMaxWidth(),
-                        )
-                    is RemoteSyncStatus.Retrying -> Text(
-                        stringResource(
-                            R.string.vault_receive_retry,
-                            stringResource(status.failure.label()),
-                            status.delaySeconds,
-                        ),
-                        style = typography.bodySmall,
-                    )
-                    RemoteSyncStatus.Current -> Unit
-                }
-                val context = LocalContext.current
-                val checkLabel = if (lastRemoteCheckAt == null) {
-                    stringResource(R.string.vault_receive_never_checked)
-                } else {
-                    val checked = Date(lastRemoteCheckAt)
-                    stringResource(
-                        R.string.vault_receive_last_check,
-                        DateFormat.getMediumDateFormat(context).format(checked),
-                        DateFormat.getTimeFormat(context).format(checked),
-                    )
-                }
-                Text(checkLabel, style = typography.bodySmall)
-            }
-            Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                Text(uploadLabel, style = typography.titleSmall)
-                if (uploadStatus is UploadSyncStatus.Failed && pending > 0) {
-                    Text(
-                        stringResource(
-                            if (uploadStatus.retryable) R.string.vault_upload_retry
-                            else R.string.vault_upload_failed,
-                            stringResource(uploadStatus.failure.label()),
-                        ),
-                        style = typography.bodySmall,
-                    )
-                }
-                val issues = listOfNotNull(
-                    if (conflicts > 0) stringResource(R.string.vault_upload_conflicts, conflicts) else null,
-                    if (rejected > 0) stringResource(R.string.vault_upload_rejected, rejected) else null,
-                )
-                if (issues.isNotEmpty()) {
-                    Text(issues.joinToString(" · "), style = typography.bodySmall)
-                }
-            }
+            Icon(
+                painterResource(R.drawable.ic_vault_chevron),
+                contentDescription = stringResource(R.string.vault_sync_details),
+                modifier = Modifier.size(18.dp),
+            )
         }
     }
+
+    if (showDetails) {
+        AlertDialog(
+            onDismissRequest = { showDetails = false },
+            title = { Text(stringResource(R.string.vault_sync_details)) },
+            text = {
+                Column(
+                    modifier = Modifier.verticalScroll(rememberScrollState()),
+                    verticalArrangement = Arrangement.spacedBy(12.dp),
+                ) {
+                    Column {
+                        Text(stringResource(R.string.vault_sync_folder), style = typography.labelMedium)
+                        Text(directory.ifEmpty { stringResource(R.string.vault_all_folders) })
+                    }
+                    Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                        Text(receiveLabel, style = typography.titleSmall)
+                        when (status) {
+                            RemoteSyncStatus.Checking, RemoteSyncStatus.Listing ->
+                                LinearProgressIndicator(Modifier.fillMaxWidth())
+                            is RemoteSyncStatus.Applying -> LinearProgressIndicator(
+                                progress = { status.completed.toFloat() / status.total },
+                                modifier = Modifier.fillMaxWidth(),
+                            )
+                            is RemoteSyncStatus.Retrying -> Text(
+                                stringResource(
+                                    R.string.vault_receive_retry,
+                                    stringResource(status.failure.label()),
+                                    status.delaySeconds,
+                                ),
+                                style = typography.bodySmall,
+                            )
+                            RemoteSyncStatus.Current -> Unit
+                        }
+                        LastRemoteCheck(readLastRemoteCheckAt)
+                    }
+                    Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                        Text(uploadLabel, style = typography.titleSmall)
+                        if (failedUpload != null) {
+                            Text(
+                                stringResource(
+                                    if (failedUpload.retryable) R.string.vault_upload_retry
+                                    else R.string.vault_upload_failed,
+                                    stringResource(failedUpload.failure.label()),
+                                ),
+                                style = typography.bodySmall,
+                            )
+                        }
+                        if (pending > 0 && (failedUpload != null || showUploadIssues)) {
+                            Text(
+                                stringResource(R.string.vault_upload_pending_count, pending),
+                                style = typography.bodySmall,
+                            )
+                        }
+                        if (conflicts > 0) {
+                            Text(
+                                stringResource(R.string.vault_upload_conflicts, conflicts),
+                                style = typography.bodySmall,
+                            )
+                        }
+                        if (rejected > 0) {
+                            Text(
+                                stringResource(R.string.vault_upload_rejected, rejected),
+                                style = typography.bodySmall,
+                            )
+                        }
+                    }
+                }
+            },
+            confirmButton = {
+                TextButton(onClick = { showDetails = false }) {
+                    Text(stringResource(R.string.vault_sync_details_close))
+                }
+            },
+        )
+    }
+}
+
+@Composable
+private fun LastRemoteCheck(readLastRemoteCheckAt: () -> Long?) {
+    val lastRemoteCheckAt = readLastRemoteCheckAt()
+    val context = LocalContext.current
+    val label = if (lastRemoteCheckAt == null) {
+        stringResource(R.string.vault_receive_never_checked)
+    } else {
+        val checked = Date(lastRemoteCheckAt)
+        stringResource(
+            R.string.vault_receive_last_check,
+            DateFormat.getMediumDateFormat(context).format(checked),
+            DateFormat.getTimeFormat(context).format(checked),
+        )
+    }
+    Text(label, style = MaterialTheme.typography.bodySmall)
 }
 
 @StringRes
@@ -251,42 +307,11 @@ private fun SyncFailure.label(): Int = when (this) {
 }
 
 @Composable
-private fun NoteSearch(query: String, onQueryChange: (String) -> Unit) {
-    val focusManager = LocalFocusManager.current
-    val colors = MaterialTheme.colorScheme
-    OutlinedTextField(
-        value = query,
-        onValueChange = onQueryChange,
-        modifier = Modifier.fillMaxWidth(),
-        shape = RoundedCornerShape(18.dp),
-        label = { Text(stringResource(R.string.vault_search), maxLines = 1, overflow = TextOverflow.Ellipsis) },
-        singleLine = true,
-        leadingIcon = { Icon(painterResource(R.drawable.ic_vault_search), contentDescription = null) },
-        trailingIcon = {
-            if (query.isNotEmpty()) {
-                IconButton(onClick = { onQueryChange("") }) {
-                    Icon(
-                        painterResource(R.drawable.ic_vault_close),
-                        contentDescription = stringResource(R.string.vault_clear_search),
-                    )
-                }
-            }
-        },
-        colors = OutlinedTextFieldDefaults.colors(
-            focusedContainerColor = colors.surface,
-            unfocusedContainerColor = colors.surface,
-            unfocusedBorderColor = colors.outlineVariant,
-        ),
-        keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
-        keyboardActions = KeyboardActions(onSearch = { focusManager.clearFocus() }),
-    )
-}
-
-@Composable
-private fun NoteRow(note: Note, onClick: () -> Unit) {
+private fun NoteRow(note: NoteSummary, enabled: Boolean, onClick: () -> Unit) {
     val colors = MaterialTheme.colorScheme
     Surface(
         onClick = onClick,
+        enabled = enabled,
         modifier = Modifier.fillMaxWidth(),
         shape = RoundedCornerShape(16.dp),
         color = colors.surface,
@@ -321,7 +346,7 @@ private fun NoteRow(note: Note, onClick: () -> Unit) {
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
                 )
-                val statusLabel = note.statusLabel()
+                val statusLabel = noteStatusLabel(note.issue, note.hasDraft)
                 if (statusLabel != R.string.vault_note_synced) {
                     Text(
                         stringResource(statusLabel),
@@ -340,36 +365,6 @@ private fun NoteRow(note: Note, onClick: () -> Unit) {
     }
 }
 
-@Composable
-private fun EmptyNotes(searching: Boolean) {
-    val colors = MaterialTheme.colorScheme
-    Column(
-        Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 32.dp),
-        horizontalAlignment = Alignment.CenterHorizontally,
-        verticalArrangement = Arrangement.spacedBy(12.dp),
-    ) {
-        Icon(
-            painterResource(if (searching) R.drawable.ic_vault_search else R.drawable.ic_vault_note),
-            contentDescription = null,
-            tint = colors.primary,
-            modifier = Modifier.size(32.dp),
-        )
-        Text(
-            stringResource(if (searching) R.string.vault_no_results else R.string.vault_no_notes),
-            textAlign = TextAlign.Center,
-            style = MaterialTheme.typography.titleMedium,
-        )
-        if (searching) {
-            Text(
-                stringResource(R.string.vault_no_results_hint),
-                textAlign = TextAlign.Center,
-                style = MaterialTheme.typography.bodyMedium,
-                color = colors.onSurfaceVariant,
-            )
-        }
-    }
-}
-
 internal fun String.noteTitle(): String {
     val fileName = substringAfterLast('/')
     return fileName.removeSuffix(".md").ifEmpty { fileName }
@@ -378,11 +373,11 @@ internal fun String.noteTitle(): String {
 internal fun String.noteFolder(): String = substringBeforeLast('/', missingDelimiterValue = "")
 
 @StringRes
-internal fun Note.statusLabel(): Int = when {
+internal fun noteStatusLabel(issue: String?, hasDraft: Boolean): Int = when {
     issue == CONFLICT -> R.string.vault_note_conflict
     issue == COUCH_CONFLICT -> R.string.vault_note_couch_conflict
     issue == REJECTED -> R.string.vault_note_rejected
-    draft != null -> R.string.vault_note_pending
+    hasDraft -> R.string.vault_note_pending
     else -> R.string.vault_note_synced
 }
 
@@ -394,17 +389,22 @@ private fun VaultOverviewPreview() {
             directory = "Daily",
             status = RemoteSyncStatus.Applying(completed = 3, total = 8),
             uploadStatus = UploadSyncStatus.Idle,
-            lastRemoteCheckAt = 1795219200000L,
-            notes = listOf(
-                Note("preview", "Daily/2026-11-21.md"),
-                Note("preview", "Daily/2026-11-20.md"),
-                Note("preview", "Daily/2026-11-19.md", draft = "Sample draft", draftId = "demo"),
-                Note("preview", "Daily/2026-11-18.md", issue = CONFLICT),
-                Note("preview", "Daily/2026-11-17.md"),
-            ),
+            readLastRemoteCheckAt = { 1795219200000L },
+            overview = listOf(
+                NoteSummary("Daily/2026-11-21.md"),
+                NoteSummary("Daily/2026-11-20.md"),
+                NoteSummary("Daily/2026-11-19.md", hasDraft = true, isPendingUpload = true),
+                NoteSummary("Daily/2026-11-18.md", issue = CONFLICT),
+                NoteSummary("Daily/2026-11-17.md"),
+            ).toVaultOverviewData(),
+            loadingNotes = false,
+            busy = false,
             error = null,
+            noteBody = { "# 今日のノート\n- 来週の予定を確認する" },
             onOpen = {},
+            onCreate = {},
             onSettings = {},
+            today = LocalDate.of(2026, 11, 21),
         )
     }
 }

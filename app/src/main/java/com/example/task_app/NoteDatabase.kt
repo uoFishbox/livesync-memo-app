@@ -4,6 +4,8 @@ import androidx.room.Dao
 import androidx.room.Database
 import androidx.room.Entity
 import androidx.room.Index
+import androidx.room.Insert
+import androidx.room.OnConflictStrategy
 import androidx.room.Query
 import androidx.room.RoomDatabase
 import androidx.room.Upsert
@@ -28,19 +30,37 @@ data class Note(
     val body: String get() = draft ?: remoteBody.orEmpty()
 }
 
+data class NoteSummary(
+    val path: String,
+    val hasDraft: Boolean = false,
+    val isPendingUpload: Boolean = false,
+    val issue: String? = null,
+)
+
 @Entity(primaryKeys = ["scope"])
 data class SyncCursor(val scope: String, val value: String)
 
 @Dao
 interface NoteDao {
-    @Query("SELECT * FROM Note WHERE scope = :scope AND substr(path, 1, length(:prefix)) = :prefix ORDER BY path")
-    fun observe(scope: String, prefix: String): Flow<List<Note>>
+    @Query("""
+        SELECT path,
+            draft IS NOT NULL AS hasDraft,
+            (draftId IS NOT NULL AND issue IS NULL) AS isPendingUpload,
+            issue
+        FROM Note
+        WHERE scope = :scope AND substr(path, 1, length(:prefix)) = :prefix
+        ORDER BY path
+    """)
+    fun observeSummaries(scope: String, prefix: String): Flow<List<NoteSummary>>
 
     @Query("SELECT * FROM Note WHERE scope = :scope AND substr(path, 1, length(:prefix)) = :prefix")
     suspend fun list(scope: String, prefix: String): List<Note>
 
     @Query("SELECT * FROM Note WHERE scope = :scope AND path = :path")
     suspend fun find(scope: String, path: String): Note?
+
+    @Query("SELECT * FROM Note WHERE scope = :scope AND path = :path")
+    fun observeNote(scope: String, path: String): Flow<Note?>
 
     @Query("SELECT * FROM Note WHERE scope = :scope AND remoteDocumentId = :id")
     suspend fun findByDocumentId(scope: String, id: String): Note?
@@ -50,6 +70,9 @@ interface NoteDao {
             AND draftId IS NOT NULL AND issue IS NULL ORDER BY path
     """)
     suspend fun pending(scope: String, prefix: String): List<Note>
+
+    @Insert(onConflict = OnConflictStrategy.IGNORE)
+    suspend fun insertIfAbsent(note: Note): Long
 
     @Upsert suspend fun save(note: Note)
 

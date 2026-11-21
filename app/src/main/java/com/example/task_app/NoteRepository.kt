@@ -2,11 +2,15 @@ package com.example.task_app
 
 import androidx.room.withTransaction
 import java.io.IOException
+import java.time.LocalDate
+import java.time.format.DateTimeParseException
 import java.util.UUID
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.flowOn
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.sync.Mutex
@@ -21,6 +25,40 @@ internal const val REJECTED = "rejected"
 private val nonNoteIdPrefixes = listOf("_", "h:", "i:", "ix:", "ps:")
 
 private val datedNoteName = Regex("[0-9]{4}-[0-9]{2}-[0-9]{2}\\.md")
+
+internal class VaultOverviewData(
+    val dates: Map<LocalDate, List<NoteSummary>>,
+    val hasNotes: Boolean,
+    val pending: Int,
+    val conflicts: Int,
+    val rejected: Int,
+)
+
+internal fun List<NoteSummary>.toVaultOverviewData(): VaultOverviewData {
+    val dates = mutableMapOf<LocalDate, MutableList<NoteSummary>>()
+    var pending = 0
+    var conflicts = 0
+    var rejected = 0
+    for (note in this) {
+        if (note.isPendingUpload) pending++
+        when (note.issue) {
+            CONFLICT, COUCH_CONFLICT -> conflicts++
+            REJECTED -> rejected++
+        }
+
+        val name = note.path.substringAfterLast('/')
+        if (!datedNoteName.matches(name)) continue
+        val date = try {
+            LocalDate.parse(name.removeSuffix(".md"))
+        } catch (_: DateTimeParseException) {
+            continue
+        }
+        dates.getOrPut(date) { mutableListOf() }.add(note)
+    }
+    return VaultOverviewData(dates, isNotEmpty(), pending, conflicts, rejected)
+}
+
+internal fun VaultConnection.dailyNotePath(date: LocalDate): String = "$directoryPrefix$date.md"
 
 internal suspend fun startRemoteSync(
     localCursor: String?,
@@ -39,10 +77,18 @@ internal class NoteRepository(private val database: NoteDatabase, private val cl
     private val dao = database.notes()
     private val network = Mutex()
 
-    fun notes(connection: VaultConnection) = dao.observe(connection.scope, connection.directoryPrefix).map { notes ->
-        notes.sortedByDescending { note ->
-            note.path.substringAfterLast('/').takeIf(datedNoteName::matches)
-        }
+    fun observeOverview(connection: VaultConnection) =
+        dao.observeSummaries(connection.scope, connection.directoryPrefix)
+            .distinctUntilChanged()
+            .map { it.toVaultOverviewData() }
+            .flowOn(Dispatchers.Default)
+
+    fun note(connection: VaultConnection, path: String) = dao.observeNote(connection.scope, path)
+
+    suspend fun createDailyNote(connection: VaultConnection, path: String): Boolean {
+        require(connection.includes(path))
+        val note = Note(scope = connection.scope, path = path, draft = "", draftId = UUID.randomUUID().toString())
+        return dao.insertIfAbsent(note) != -1L
     }
 
     suspend fun save(
@@ -254,6 +300,11 @@ internal class NoteRepository(private val database: NoteDatabase, private val cl
                     if (error.status != 404) throw error
                 }
                 val latest = client.read(connection, pending.path)
+                if (latest != null && pending.baseRevision == null && body.isEmpty()) {
+                    // An empty creation can reuse a note that appeared before the upload.
+                    accept(pending, latest.body, latest.version)
+                    return
+                }
                 val base = pending.baseBody
                 val merged = if (latest != null && base != null) {
                     withContext(Dispatchers.Default) {

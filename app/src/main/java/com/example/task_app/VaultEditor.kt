@@ -134,7 +134,7 @@ private fun EditorHeader(path: String, note: Note?, hasEdit: Boolean) {
         )
         val statusLabel = when {
             hasEdit -> R.string.vault_edit_unsaved
-            note != null -> note.statusLabel()
+            note != null -> noteStatusLabel(note.issue, note.draft != null)
             else -> null
         }
         if (statusLabel != null) {

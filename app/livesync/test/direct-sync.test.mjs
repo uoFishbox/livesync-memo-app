@@ -72,7 +72,7 @@ test('edits an encrypted and path-obfuscated LiveSync note at its CouchDB revisi
         if (beforePut && request.method === 'PUT') {
             const action = beforePut
             beforePut = undefined
-            await action()
+            await action(request)
         }
         return transport(request)
     })
@@ -127,6 +127,28 @@ test('edits an encrypted and path-obfuscated LiveSync note at its CouchDB revisi
         assert.equal(await client.read({ path }), null)
         await client.write({ path, body: '# Restored\n', base: null })
         assert.equal((await client.read({ path })).body, '# Restored\n')
+
+        const dailyPath = 'Vault/Daily/2026-11-21.md'
+        const created = await client.write({ path: dailyPath, body: '', base: null })
+        assert.equal((await peer.get(dailyPath)).data.join(''), '')
+        assert.deepEqual(await client.read({ path: dailyPath }), { ...created, body: '' })
+        assert.deepEqual(await client.write({ path: dailyPath, body: '', base: null }), created)
+        await client.write({ path: dailyPath, body: '# Daily note\n', base: created.revision })
+        assert.equal((await peer.get(dailyPath)).data.join(''), '# Daily note\n')
+
+        const racedPath = 'Vault/Daily/2026-11-22.md'
+        let racedRevision
+        beforePut = async request => {
+            // Simulate a separate writer after the app has already checked for the file.
+            const document = await request.clone().json()
+            assert.equal(document._rev, undefined)
+            racedRevision = (await db.put(document)).rev
+        }
+        await assert.rejects(client.write({ path: racedPath, body: '', base: null }), { status: 412 })
+        assert.equal((await client.read({ path: racedPath })).revision, racedRevision)
+        await writePeer(initial, racedPath)
+        await assert.rejects(client.write({ path: racedPath, body: '', base: null }), { status: 412 })
+        assert.equal((await client.read({ path: racedPath })).body, initial)
     } finally {
         await client.close()
         await peer.close()
@@ -260,6 +282,11 @@ test('the bundled browser runtime sends requests through the Android transport',
         const updated = '# From Android\n'
         await invoke('write', { path: 'Example.md', body: updated, base: note.revision })
         assert.equal((await peer.get('Example.md')).data.join(''), updated)
+
+        const dailyPath = 'Daily/2026-11-21.md'
+        const daily = await invoke('write', { path: dailyPath, body: '', base: null })
+        assert.equal((await peer.get(dailyPath)).data.join(''), '')
+        assert.deepEqual(await invoke('read', { path: dailyPath }), { ...daily, body: '' })
     } finally {
         if (opened) await invoke('close')
         await peer.close()

@@ -10,13 +10,16 @@ import androidx.activity.enableEdgeToEdge
 import androidx.activity.viewModels
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
-import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.SaveableStateHolder
 import androidx.compose.runtime.saveable.rememberSaveableStateHolder
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.structuralEqualityPolicy
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.repeatOnLifecycle
 import com.example.task_app.ui.theme.TaskappTheme
@@ -34,11 +37,12 @@ class MainActivity : ComponentActivity() {
         setContent {
             TaskappTheme {
                 val connection = model.connection
+                val screenState = rememberSaveableStateHolder()
                 when {
                     model.loading -> VaultLoadingScreen(model.error)
                     connection == null || model.endpointSettings -> VaultSettingsScreen(model)
                     else -> key(connection.scope, connection.directory) {
-                        VaultScreen(model, connection, lifecycle) { status ->
+                        VaultScreen(model, connection, lifecycle, screenState) { status ->
                             if (debug && (status == RemoteSyncStatus.Listing || status == RemoteSyncStatus.Current)) {
                                 val elapsed = SystemClock.elapsedRealtime() - startedAt
                                 if (!loggedReachable) {
@@ -58,17 +62,17 @@ class MainActivity : ComponentActivity() {
     }
 }
 
+private data class EditorNote(val note: Note? = null, val loading: Boolean = true)
+
 @Composable
 private fun VaultScreen(
     model: VaultViewModel,
     connection: VaultConnection,
     lifecycle: Lifecycle,
+    screenState: SaveableStateHolder,
     onStatus: (RemoteSyncStatus) -> Unit,
 ) {
-    val notesFlow = remember(connection, model) { model.repository.notes(connection) }
-    val notes by notesFlow.collectAsState(initial = null)
-    val uploads = remember(connection, model) { model.uploadStatus(connection) }
-    val uploadStatus by uploads.collectAsState(initial = UploadSyncStatus.Idle)
+
     var status by remember(connection) { mutableStateOf<RemoteSyncStatus>(RemoteSyncStatus.Checking) }
     LaunchedEffect(connection, lifecycle) {
         lifecycle.repeatOnLifecycle(Lifecycle.State.STARTED) {
@@ -95,27 +99,62 @@ private fun VaultScreen(
         }
     }
 
-    val screenState = rememberSaveableStateHolder()
+    // Keep the last notes visible while Room refreshes them after returning from the editor.
+    var overview by remember(connection, model) { mutableStateOf<VaultOverviewData?>(null) }
     val path = model.path
-    if (path == null) {
-        screenState.SaveableStateProvider("overview") {
-            VaultOverview(
-                directory = connection.directory,
-                status = status,
-                uploadStatus = uploadStatus,
-                lastRemoteCheckAt = model.lastRemoteCheckAt,
-                notes = notes,
-                error = model.error,
-                onOpen = { model.open(it) },
-                onSettings = { model.showSettings(true) },
-            )
+    if (path != null) {
+        key(connection, path) {
+            val editorNote = observeVaultNote(model, connection, path, lifecycle)
+            VaultEditor(path, editorNote.note, editorNote.loading, model)
         }
-    } else {
-        VaultEditor(
-            path = path,
-            note = notes?.firstOrNull { it.path == path },
-            loading = notes == null,
-            model = model,
+        return
+    }
+
+    LaunchedEffect(connection, lifecycle, model) {
+        lifecycle.repeatOnLifecycle(Lifecycle.State.STARTED) {
+            model.repository.observeOverview(connection).collect { overview = it }
+        }
+    }
+    val hasRemoteCheck by remember(model) {
+        derivedStateOf(structuralEqualityPolicy()) { model.lastRemoteCheckAt != null }
+    }
+
+    screenState.SaveableStateProvider("overview:${connection.scope}:${connection.directory}") {
+        val uploadStatus by produceState<UploadSyncStatus>(UploadSyncStatus.Idle, connection, lifecycle, model) {
+            lifecycle.repeatOnLifecycle(Lifecycle.State.STARTED) {
+                model.uploadStatus(connection).collect { value = it }
+            }
+        }
+        val readLastRemoteCheckAt = remember(model) { { model.lastRemoteCheckAt } }
+        VaultOverview(
+            directory = connection.directory,
+            status = status,
+            uploadStatus = uploadStatus,
+            readLastRemoteCheckAt = readLastRemoteCheckAt,
+            overview = overview,
+            loadingNotes = overview == null ||
+                (overview?.hasNotes == false && !hasRemoteCheck && status !is RemoteSyncStatus.Retrying),
+            busy = model.busy,
+            error = model.error,
+            noteBody = { path -> observeVaultNote(model, connection, path, lifecycle).note?.body },
+            onOpen = { model.open(it) },
+            onCreate = model::createDailyNote,
+            onSettings = { model.showSettings(true) },
         )
     }
+}
+
+@Composable
+private fun observeVaultNote(
+    model: VaultViewModel,
+    connection: VaultConnection,
+    path: String,
+    lifecycle: Lifecycle,
+): EditorNote {
+    val state by produceState(EditorNote(), model, connection, path, lifecycle) {
+        lifecycle.repeatOnLifecycle(Lifecycle.State.STARTED) {
+            model.repository.note(connection, path).collect { value = EditorNote(note = it, loading = false) }
+        }
+    }
+    return state
 }

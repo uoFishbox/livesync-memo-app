@@ -36,7 +36,7 @@ import androidx.compose.ui.unit.dp
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 internal fun VaultLayout(
-    title: String,
+    title: String? = null,
     error: String? = null,
     onBack: (() -> Unit)? = null,
     backEnabled: Boolean = true,
@@ -52,28 +52,30 @@ internal fun VaultLayout(
             modifier = Modifier.widthIn(max = 720.dp).fillMaxSize(),
             containerColor = colors.background,
             topBar = {
-                TopAppBar(
-                    title = {
-                        Text(
-                            text = title,
-                            modifier = Modifier.semantics { heading() },
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis,
-                        )
-                    },
-                    navigationIcon = {
-                        if (onBack != null) {
-                            IconButton(onClick = onBack, enabled = backEnabled) {
-                                Icon(
-                                    painterResource(R.drawable.ic_vault_back),
-                                    contentDescription = stringResource(R.string.vault_back),
-                                )
+                if (title != null) {
+                    TopAppBar(
+                        title = {
+                            Text(
+                                text = title,
+                                modifier = Modifier.semantics { heading() },
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                            )
+                        },
+                        navigationIcon = {
+                            if (onBack != null) {
+                                IconButton(onClick = onBack, enabled = backEnabled) {
+                                    Icon(
+                                        painterResource(R.drawable.ic_vault_back),
+                                        contentDescription = stringResource(R.string.vault_back),
+                                    )
+                                }
                             }
-                        }
-                    },
-                    actions = { action() },
-                    colors = TopAppBarDefaults.topAppBarColors(containerColor = colors.background),
-                )
+                        },
+                        actions = { action() },
+                        colors = TopAppBarDefaults.topAppBarColors(containerColor = colors.background),
+                    )
+                }
             },
         ) { insets ->
             Column(
@@ -105,7 +107,7 @@ internal fun VaultError(message: String, modifier: Modifier = Modifier) {
 
 @Composable
 internal fun VaultLoadingScreen(error: String?) {
-    VaultLayout(title = stringResource(R.string.vault_title), error = error) { modifier ->
+    VaultLayout(error = error) { modifier ->
         Box(modifier, contentAlignment = Alignment.Center) {
             VaultLoading(stringResource(R.string.vault_loading_settings))
         }
