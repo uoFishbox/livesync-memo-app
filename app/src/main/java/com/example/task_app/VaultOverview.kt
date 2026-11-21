@@ -23,14 +23,17 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.ColorScheme
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.LinearProgressIndicator
+import androidx.compose.material3.LocalMinimumInteractiveComponentSize
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.remember
@@ -42,9 +45,12 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.text.SpanStyle
+import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
 import com.example.task_app.ui.theme.TaskappTheme
@@ -143,16 +149,26 @@ internal fun VaultOverview(
                     }
                 }
             }
-            Row(
-                modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 4.dp),
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                SyncSummary(directory, status, uploadStatus, readLastRemoteCheckAt, overview, Modifier.weight(1f))
-                IconButton(onClick = { leaveNote(onSettings) }, enabled = !busy) {
-                    Icon(
-                        painterResource(R.drawable.ic_vault_settings),
-                        contentDescription = stringResource(R.string.vault_sync_settings),
+            // Keep the bottom bar slim: 40dp touch targets instead of the default 48dp.
+            CompositionLocalProvider(LocalMinimumInteractiveComponentSize provides 40.dp) {
+                Row(
+                    modifier = Modifier.fillMaxWidth().padding(start = 12.dp, end = 4.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    SyncSummary(
+                        directory, status, uploadStatus, readLastRemoteCheckAt, overview, Modifier.weight(1f),
                     )
+                    IconButton(
+                        onClick = { leaveNote(onSettings) },
+                        enabled = !busy,
+                        modifier = Modifier.size(40.dp),
+                    ) {
+                        Icon(
+                            painterResource(R.drawable.ic_vault_settings),
+                            contentDescription = stringResource(R.string.vault_sync_settings),
+                            modifier = Modifier.size(20.dp),
+                        )
+                    }
                 }
             }
         }
@@ -225,24 +241,21 @@ private fun SyncSummary(
         shape = MaterialTheme.shapes.medium,
     ) {
         Row(
-            modifier = Modifier.heightIn(min = 48.dp).padding(horizontal = 12.dp, vertical = 6.dp),
+            modifier = Modifier.heightIn(min = 32.dp).padding(horizontal = 12.dp, vertical = 4.dp),
             horizontalArrangement = Arrangement.spacedBy(8.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            Column(Modifier.weight(1f)) {
-                Text(
-                    receiveLabel,
-                    color = if (receiveNeedsAttention) colors.error else colors.onSurfaceVariant,
-                    fontWeight = if (receiveNeedsAttention) FontWeight.SemiBold else null,
-                    style = typography.labelMedium,
-                )
-                Text(
-                    uploadLabel,
-                    color = if (uploadNeedsAttention) colors.error else colors.onSurfaceVariant,
-                    fontWeight = if (uploadNeedsAttention) FontWeight.SemiBold else null,
-                    style = typography.labelMedium,
-                )
-            }
+            Text(
+                text = buildAnnotatedString {
+                    withStyle(attentionStyle(receiveNeedsAttention, colors)) { append(receiveLabel) }
+                    append(" ・ ")
+                    withStyle(attentionStyle(uploadNeedsAttention, colors)) { append(uploadLabel) }
+                },
+                modifier = Modifier.weight(1f),
+                style = typography.labelSmall,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
             Icon(
                 painterResource(R.drawable.ic_vault_chevron),
                 contentDescription = stringResource(R.string.vault_sync_details),
@@ -326,6 +339,12 @@ private fun SyncSummary(
         )
     }
 }
+
+/** Styles a part of the one-line sync summary, emphasising parts that need attention. */
+private fun attentionStyle(needsAttention: Boolean, colors: ColorScheme) = SpanStyle(
+    color = if (needsAttention) colors.error else colors.onSurfaceVariant,
+    fontWeight = if (needsAttention) FontWeight.SemiBold else null,
+)
 
 @Composable
 private fun LastRemoteCheck(readLastRemoteCheckAt: () -> Long?) {
