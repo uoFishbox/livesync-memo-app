@@ -7,7 +7,6 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.consumeWindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.material3.CircularProgressIndicator
@@ -79,7 +78,7 @@ internal fun VaultLayout(
             },
         ) { insets ->
             Column(
-                Modifier.fillMaxSize().padding(insets).consumeWindowInsets(insets).imePadding(),
+                Modifier.fillMaxSize().padding(insets).consumeWindowInsets(insets),
             ) {
                 if (error != null) {
                     VaultError(error, Modifier.padding(horizontal = 20.dp, vertical = 8.dp))

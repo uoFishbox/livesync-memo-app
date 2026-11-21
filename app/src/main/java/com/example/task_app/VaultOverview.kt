@@ -6,11 +6,15 @@ import androidx.annotation.StringRes
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.recalculateWindowInsets
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
@@ -81,60 +85,67 @@ internal fun VaultOverview(
 
     VaultLayout(error = error) { modifier ->
         Column(modifier) {
-            LazyColumn(
-                modifier = Modifier.weight(1f).fillMaxWidth(),
-                verticalArrangement = Arrangement.spacedBy(12.dp),
-            ) {
-                item("calendar") {
-                    VaultCalendar(
-                        noteDates = overview?.dates?.keys.orEmpty(),
-                        selectedDate = selectedDate,
-                        today = today,
-                        busy = busy,
-                        onSelect = { date ->
-                            if (date != selectedDate) leaveNote { selectedDay = date.toEpochDay() }
-                        },
-                    )
-                }
-                item("selected-date") {
-                    Text(
-                        calendarDateLabel(selectedDate),
-                        modifier = Modifier.padding(horizontal = 16.dp),
-                        style = MaterialTheme.typography.titleMedium,
-                    )
-                }
-                if (path == null) {
-                    item("empty-date") {
-                        Column(Modifier.padding(horizontal = 16.dp)) {
-                            if (loadingNotes) {
-                                VaultLoading(
-                                    stringResource(R.string.vault_loading_notes),
-                                    Modifier.fillMaxWidth(),
-                                )
-                            } else {
-                                Text(
-                                    stringResource(R.string.vault_calendar_empty_date),
-                                    style = MaterialTheme.typography.bodyMedium,
-                                )
-                                TextButton(onClick = { onCreate(selectedDate) }, enabled = !busy) {
-                                    Text(stringResource(R.string.vault_calendar_create))
+            BoxWithConstraints(Modifier.weight(1f).fillMaxWidth()) {
+                val minimumEditorHeight = minOf(160.dp, maxHeight / 2)
+                val calendarAreaMaxHeight = if (path == null) maxHeight else maxHeight - minimumEditorHeight
+                Column(
+                    modifier = Modifier.fillMaxSize(),
+                    verticalArrangement = Arrangement.spacedBy(12.dp),
+                ) {
+                    if (path != null) {
+                        Box(
+                            Modifier.weight(1f).fillMaxWidth()
+                                // Only account for the keyboard where it overlaps the editor.
+                                .recalculateWindowInsets()
+                                .imePadding(),
+                        ) {
+                            key(path, editorReset) { editor(path) }
+                        }
+                    }
+                    LazyColumn(
+                        modifier = Modifier.fillMaxWidth().heightIn(max = calendarAreaMaxHeight),
+                        verticalArrangement = Arrangement.spacedBy(12.dp),
+                    ) {
+                        item("calendar") {
+                            VaultCalendar(
+                                noteDates = overview?.dates?.keys.orEmpty(),
+                                selectedDate = selectedDate,
+                                today = today,
+                                busy = busy,
+                                onSelect = { date ->
+                                    if (date != selectedDate) leaveNote { selectedDay = date.toEpochDay() }
+                                },
+                            )
+                        }
+                        if (path == null) {
+                            item("empty-date") {
+                                Column(Modifier.padding(horizontal = 16.dp)) {
+                                    if (loadingNotes) {
+                                        VaultLoading(
+                                            stringResource(R.string.vault_loading_notes),
+                                            Modifier.fillMaxWidth(),
+                                        )
+                                    } else {
+                                        Text(
+                                            stringResource(R.string.vault_calendar_empty_date),
+                                            style = MaterialTheme.typography.bodyMedium,
+                                        )
+                                        TextButton(onClick = { onCreate(selectedDate) }, enabled = !busy) {
+                                            Text(stringResource(R.string.vault_calendar_create))
+                                        }
+                                    }
                                 }
                             }
                         }
-                    }
-                }
-                if (notes.size > 1) {
-                    items(notes, key = { it.path }) { note ->
-                        Box(Modifier.padding(horizontal = 16.dp)) {
-                            NoteRow(note, selected = note.path == path, enabled = !busy) {
-                                if (note.path != path) leaveNote { selectedPath = note.path }
+                        if (notes.size > 1) {
+                            items(notes, key = { it.path }) { note ->
+                                Box(Modifier.padding(horizontal = 16.dp)) {
+                                    NoteRow(note, selected = note.path == path, enabled = !busy) {
+                                        if (note.path != path) leaveNote { selectedPath = note.path }
+                                    }
+                                }
                             }
                         }
-                    }
-                }
-                if (path != null) {
-                    item("editor:$path") {
-                        key(editorReset) { editor(path) }
                     }
                 }
             }
@@ -442,7 +453,7 @@ private fun VaultOverviewPreview() {
             editedPath = null,
             editor = {
                 Surface(
-                    modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp).heightIn(min = 320.dp),
+                    modifier = Modifier.fillMaxSize().padding(horizontal = 16.dp),
                     shape = MaterialTheme.shapes.large,
                 ) {
                     Text(

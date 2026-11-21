@@ -3,8 +3,8 @@ package com.example.task_app
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.text.selection.SelectionContainer
@@ -21,15 +21,13 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontFamily
-import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 
 @Composable
 internal fun VaultEditor(path: String, note: Note?, loading: Boolean, model: VaultViewModel) {
     val edit = model.edit?.takeIf { it.path == path }
     Column(
-        Modifier.fillMaxWidth().padding(horizontal = 16.dp),
+        Modifier.fillMaxSize().padding(horizontal = 16.dp),
         verticalArrangement = Arrangement.spacedBy(8.dp),
     ) {
         when {
@@ -44,14 +42,14 @@ internal fun VaultEditor(path: String, note: Note?, loading: Boolean, model: Vau
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(8.dp),
                 ) {
-                    EditorHeader(path, note, hasEdit = edit != null, modifier = Modifier.weight(1f))
+                    EditorStatus(note, hasEdit = edit != null, modifier = Modifier.weight(1f))
                     if (edit != null) {
                         Button(onClick = model::save, enabled = !model.busy) {
                             Text(stringResource(if (model.busy) R.string.vault_saving else R.string.vault_save))
                         }
                     }
                 }
-                val bodyModifier = Modifier.fillMaxWidth().height(320.dp)
+                val bodyModifier = Modifier.weight(1f).fillMaxWidth()
                 if (note?.issue == CONFLICT && edit == null) {
                     ConflictPanel(note, model, bodyModifier)
                 } else {
@@ -73,24 +71,9 @@ internal fun VaultEditor(path: String, note: Note?, loading: Boolean, model: Vau
 }
 
 @Composable
-private fun EditorHeader(path: String, note: Note?, hasEdit: Boolean, modifier: Modifier) {
+private fun EditorStatus(note: Note?, hasEdit: Boolean, modifier: Modifier) {
     val colors = MaterialTheme.colorScheme
     Column(modifier, verticalArrangement = Arrangement.spacedBy(4.dp)) {
-        Text(
-            path.noteFolder().ifEmpty { stringResource(R.string.vault_root_folder) },
-            style = MaterialTheme.typography.labelMedium,
-            color = colors.onSurfaceVariant,
-            maxLines = 1,
-            overflow = TextOverflow.Ellipsis,
-        )
-        Text(
-            path.noteTitle(),
-            modifier = Modifier.semantics { heading() },
-            style = MaterialTheme.typography.headlineSmall,
-            fontWeight = FontWeight.SemiBold,
-            maxLines = 2,
-            overflow = TextOverflow.Ellipsis,
-        )
         val statusLabel = when {
             hasEdit -> R.string.vault_edit_unsaved
             note != null -> noteStatusLabel(note.issue, note.draft != null)
