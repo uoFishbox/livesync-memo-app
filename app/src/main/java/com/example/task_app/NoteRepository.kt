@@ -40,7 +40,10 @@ internal class VaultOverviewData(
     val conflicts: Int,
     val rejected: Int,
     val tasks: Map<String, NoteTaskList> = emptyMap(),
-)
+) {
+    /** Days whose daily note lists at least one unchecked task, used by the calendar markers. */
+    val taskDates: Set<LocalDate> = tasks.keys.mapNotNullTo(mutableSetOf()) { it.dailyNoteDate() }
+}
 
 internal fun List<NoteSummary>.toVaultOverviewData(): VaultOverviewData {
     val dates = mutableMapOf<LocalDate, MutableList<NoteSummary>>()

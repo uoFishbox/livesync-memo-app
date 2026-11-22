@@ -10,7 +10,7 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.wrapContentHeight
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.rememberLazyGridState
@@ -20,6 +20,7 @@ import androidx.compose.foundation.pager.rememberPagerState
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.selection.selectableGroup
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.AlertDialog
@@ -78,12 +79,19 @@ private const val NoteContainerFraction = 0.45f
 private val CalendarDayMinHeight = 42.dp
 private val CalendarWeekdayVerticalPadding = 6.dp
 private val CalendarRowSpacing = 3.dp
+
+// The task marker sits under the day number. Every cell reserves its space so the numbers of a row
+// keep a shared baseline whether or not the day has tasks. It is a filled dot, so it stays a pixel
+// smaller than the outlined marker it replaces.
+private val CalendarTaskMarkerSize = 5.dp
+private val CalendarTaskMarkerGap = 2.dp
 private val calendarWeekdayLabels = (listOf(DayOfWeek.SUNDAY) + DayOfWeek.entries.take(6))
     .map { it.getDisplayName(TextStyle.SHORT, Locale.JAPANESE) }
 
 @Composable
 internal fun VaultCalendar(
     noteDates: Set<LocalDate>,
+    taskDates: Set<LocalDate>,
     selectedDate: LocalDate,
     today: LocalDate,
     busy: Boolean,
@@ -109,6 +117,7 @@ internal fun VaultCalendar(
                 month = calendarMonthAt(monthPage),
                 today = today,
                 noteDates = noteDates,
+                taskDates = taskDates,
                 selectedDate = selectedDate,
                 daysEnabled = !busy,
             ) { date ->
@@ -365,6 +374,7 @@ private fun CalendarMonth(
     month: YearMonth,
     today: LocalDate,
     noteDates: Set<LocalDate>,
+    taskDates: Set<LocalDate>,
     selectedDate: LocalDate,
     daysEnabled: Boolean,
     onSelect: (LocalDate) -> Unit,
@@ -391,6 +401,7 @@ private fun CalendarMonth(
                     date = date,
                     today = date == today,
                     hasNote = date in noteDates,
+                    hasTasks = date in taskDates,
                     isSelected = date == selectedDate,
                     enabled = daysEnabled,
                     onClick = { onSelect(date) },
@@ -460,6 +471,7 @@ private fun CalendarDay(
     date: LocalDate,
     today: Boolean,
     hasNote: Boolean,
+    hasTasks: Boolean,
     isSelected: Boolean,
     enabled: Boolean,
     onClick: () -> Unit,
@@ -467,7 +479,9 @@ private fun CalendarDay(
     val colors = MaterialTheme.colorScheme
     val shape = MaterialTheme.shapes.medium
     val todayLabel = if (today) stringResource(R.string.vault_calendar_today) else null
+    val tasksLabel = if (hasTasks) stringResource(R.string.vault_calendar_has_tasks) else null
     val dateLabel = calendarDateLabel(date)
+    val stateLabels = listOfNotNull(todayLabel, tasksLabel)
     val todayBorder = when {
         today && isSelected -> Modifier
             .padding(3.dp)
@@ -488,8 +502,14 @@ private fun CalendarDay(
         today -> colors.primary
         else -> colors.onSurfaceVariant
     }
-    Text(
-        text = date.dayOfMonth.toString(),
+    // The marker under the day number is a filled dot in the same color as the day number, so it
+    // follows the selected/today emphasis of the cell.
+    val taskMarker = if (hasTasks) {
+        Modifier.clip(CircleShape).background(contentColor)
+    } else {
+        Modifier
+    }
+    Box(
         modifier = Modifier
             .heightIn(min = CalendarDayMinHeight)
             .clip(shape)
@@ -498,15 +518,28 @@ private fun CalendarDay(
             .clearAndSetSemantics {
                 contentDescription = dateLabel
                 selected = isSelected
-                if (todayLabel != null) stateDescription = todayLabel
+                if (stateLabels.isNotEmpty()) stateDescription = stateLabels.joinToString("、")
             }
-            .then(todayBorder)
-            .wrapContentHeight(Alignment.CenterVertically),
-        color = contentColor,
-        style = MaterialTheme.typography.bodyLarge,
-        fontWeight = if (today) FontWeight.ExtraBold else FontWeight.Normal,
-        textAlign = TextAlign.Center,
-    )
+            .then(todayBorder),
+        contentAlignment = Alignment.Center,
+    ) {
+        Column(horizontalAlignment = Alignment.CenterHorizontally) {
+            Text(
+                text = date.dayOfMonth.toString(),
+                modifier = Modifier.fillMaxWidth(),
+                color = contentColor,
+                style = MaterialTheme.typography.bodyLarge,
+                fontWeight = if (today) FontWeight.ExtraBold else FontWeight.Medium,
+                textAlign = TextAlign.Center,
+            )
+            Box(
+                modifier = Modifier
+                    .padding(top = CalendarTaskMarkerGap)
+                    .size(CalendarTaskMarkerSize)
+                    .then(taskMarker),
+            )
+        }
+    }
 }
 
 @Composable

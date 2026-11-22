@@ -203,6 +203,7 @@ internal fun VaultOverview(
                 calendar = { timelineGesture ->
                     VaultCalendar(
                         noteDates = overview?.dates?.keys.orEmpty(),
+                        taskDates = overview?.taskDates.orEmpty(),
                         selectedDate = selectedDate,
                         today = today,
                         busy = busy || openingTimeline,
@@ -553,11 +554,16 @@ private fun VaultOverviewPreviewContent(darkTheme: Boolean) {
             uploadStatus = UploadSyncStatus.Idle,
             readLastRemoteCheckAt = { 1795219200000L },
             overview = listOf(
-                NoteSummary("Daily/2026-11-21.md"),
+                NoteSummary("Daily/2026-11-21.md", taskTitles = "来週の予定を確認する"),
                 NoteSummary("Daily/2026-11-20.md"),
-                NoteSummary("Daily/2026-11-19.md", hasDraft = true, isPendingUpload = true),
+                NoteSummary(
+                    "Daily/2026-11-19.md",
+                    hasDraft = true,
+                    isPendingUpload = true,
+                    taskTitles = "牛乳を買う\n歯医者の予約を入れる",
+                ),
                 NoteSummary("Daily/2026-11-18.md", issue = CONFLICT),
-                NoteSummary("Daily/2026-11-17.md"),
+                NoteSummary("Daily/2026-11-17.md", taskTitles = "資料を送付する"),
             ).toVaultOverviewData(),
             loadingNotes = false,
             busy = false,
