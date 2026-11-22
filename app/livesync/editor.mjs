@@ -1,9 +1,12 @@
+import { indentUnit } from '@codemirror/language'
 import { EditorState } from '@codemirror/state'
 import { EditorView, minimalSetup } from 'codemirror'
-import { wysiwyg } from '@type32/codemirror-rich-obsidian-editor'
+import { indentListItem, outdentListItem, wysiwyg } from '@type32/codemirror-rich-obsidian-editor'
 import { listEditing, toggleListItem } from './editor-list.mjs'
 import 'katex/dist/katex.min.css'
 import '@type32/codemirror-rich-obsidian-editor/editor.css'
+
+const tabSize = 4
 
 let view
 let extensions
@@ -22,6 +25,8 @@ function createExtensions(dark) {
         minimalSetup,
         wysiwyg(),
         listEditing,
+        EditorState.tabSize.of(tabSize),
+        indentUnit.of(' '.repeat(tabSize)),
         EditorView.lineWrapping,
         EditorView.contentAttributes.of({ 'aria-label': 'Markdown', spellcheck: 'false' }),
         EditorView.theme({
@@ -70,6 +75,12 @@ window.NoteEditor = {
         if (displayedSession !== session) return
         const transaction = toggleListItem(view.state, task)
         if (transaction) view.dispatch(transaction)
+        view.focus()
+    },
+    changeIndent(session, increase) {
+        if (displayedSession !== session) return
+        const command = increase ? indentListItem : outdentListItem
+        command(view)
         view.focus()
     },
     sync(id, session, storedBody, editedBody, savedBody, dark) {

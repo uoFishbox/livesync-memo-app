@@ -97,6 +97,18 @@ internal fun CodeMirrorEditor(
                         contentDescription = stringResource(R.string.vault_editor_toggle_list),
                     )
                 }
+                IconButton(onClick = { editor?.changeIndent(document, increase = true) }, enabled = enabled) {
+                    Icon(
+                        painter = painterResource(R.drawable.ic_vault_editor_indent),
+                        contentDescription = stringResource(R.string.vault_editor_indent),
+                    )
+                }
+                IconButton(onClick = { editor?.changeIndent(document, increase = false) }, enabled = enabled) {
+                    Icon(
+                        painter = painterResource(R.drawable.ic_vault_editor_outdent),
+                        contentDescription = stringResource(R.string.vault_editor_outdent),
+                    )
+                }
             }
         }
     }
@@ -243,7 +255,13 @@ private class NoteEditorWebView(
         evaluateJavascript("NoteEditor.focus()") { showKeyboard() }
     }
 
-    fun toggleItem(document: EditorDocument, task: Boolean) {
+    fun toggleItem(document: EditorDocument, task: Boolean) =
+        runEditCommand(document) { session -> "NoteEditor.toggleItem($session,$task)" }
+
+    fun changeIndent(document: EditorDocument, increase: Boolean) =
+        runEditCommand(document) { session -> "NoteEditor.changeIndent($session,$increase)" }
+
+    private fun runEditCommand(document: EditorDocument, script: (Int) -> String) {
         val snapshot = displayed ?: return
         if (released || hidden || pageState != PageState.Ready ||
             snapshot.document != document || requestedDocument != document ||
@@ -251,7 +269,7 @@ private class NoteEditorWebView(
         ) return
 
         requestFocus()
-        evaluateJavascript("NoteEditor.toggleItem(${snapshot.session},$task)") { showKeyboard() }
+        evaluateJavascript(script(snapshot.session)) { showKeyboard() }
     }
 
     private fun showKeyboard() {

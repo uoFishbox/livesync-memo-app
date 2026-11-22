@@ -64,6 +64,8 @@
     <string name="vault_editor_load_error">ノートエディタを読み込めませんでした。</string>
     <string name="vault_editor_toggle_task">タスク形式を切り替え</string>
     <string name="vault_editor_toggle_list">箇条書き形式を切り替え</string>
+    <string name="vault_editor_indent">インデントを増やす</string>
+    <string name="vault_editor_outdent">インデントを減らす</string>
     <string name="vault_save">保存</string>
     <string name="vault_saving">保存中</string>
     <string name="vault_retry">再送</string>
