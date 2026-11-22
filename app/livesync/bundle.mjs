@@ -3,6 +3,7 @@ import { createRequire } from 'node:module'
 import { dirname, join, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { build } from 'esbuild'
+import { editorMarkdown } from './editor-markdown.mjs'
 
 const require = createRequire(import.meta.url)
 const manifest = require.resolve('@vrtmrz/livesync-commonlib/package.json')
@@ -32,6 +33,7 @@ await build({
 const editorAssets = join(dirname(process.argv[2]), '..', 'editor')
 const editor = await build({
     entryPoints: ['editor.mjs'],
+    plugins: [editorMarkdown()],
     outfile: join(editorAssets, 'editor.js'),
     platform: 'browser',
     bundle: true,
