@@ -30,6 +30,7 @@ internal fun VaultEditor(
     loading: Boolean,
     model: VaultViewModel,
     newNote: NewNoteActions?,
+    taskToReveal: TaskLocation?,
     editorFocus: EditorFocus,
     editorInput: EditorInput,
 ) {
@@ -51,6 +52,7 @@ internal fun VaultEditor(
                 // A day without a note keeps the toolbar, so its first item can create the note.
                 noNote = path == null,
                 newNote = newNote,
+                taskToReveal = taskToReveal,
                 editorFocus = editorFocus,
                 editorInput = editorInput,
                 modifier = Modifier.matchParentSize().clip(MaterialTheme.shapes.large),

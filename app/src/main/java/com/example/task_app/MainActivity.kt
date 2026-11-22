@@ -1,9 +1,11 @@
 package com.example.task_app
 
+import android.content.Intent
 import android.content.pm.ApplicationInfo
 import android.os.Bundle
 import android.os.SystemClock
 import android.util.Log
+import android.widget.Toast
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
@@ -23,9 +25,28 @@ import androidx.compose.runtime.structuralEqualityPolicy
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.repeatOnLifecycle
 import com.example.task_app.ui.theme.TaskappTheme
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.flow.first
 
 class MainActivity : ComponentActivity() {
     private val model: VaultViewModel by viewModels()
+    private var widgetNoteTarget by mutableStateOf<WidgetNoteTarget?>(null)
+
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        setIntent(intent)
+        widgetNoteTarget = intent.widgetNoteTarget()
+    }
+
+    override fun onSaveInstanceState(outState: Bundle) {
+        widgetNoteTarget?.let { target ->
+            outState.putString(EXTRA_WIDGET_NOTE_SCOPE, target.scope)
+            outState.putString(EXTRA_WIDGET_NOTE_PATH, target.task.path)
+            outState.putInt(EXTRA_WIDGET_TASK_INDEX, target.task.index)
+            outState.putString(EXTRA_WIDGET_TASK_SOURCE, target.task.sourceText)
+        }
+        super.onSaveInstanceState(outState)
+    }
 
     override fun onResume() {
         super.onResume()
@@ -43,17 +64,46 @@ class MainActivity : ComponentActivity() {
         val debug = applicationInfo.flags and ApplicationInfo.FLAG_DEBUGGABLE != 0
         var loggedReachable = false
         var loggedSynced = false
-        val editorFocus = EditorFocus(atStartup = savedInstanceState == null)
+        widgetNoteTarget = if (savedInstanceState == null) intent.widgetNoteTarget() else savedInstanceState.widgetNoteTarget()
+        val editorFocus = EditorFocus(atStartup = savedInstanceState == null && widgetNoteTarget == null)
         enableEdgeToEdge()
         setContent {
             TaskappTheme {
                 val connection = model.connection
+                val target = widgetNoteTarget
+                val loading = model.loading
+                var requestedTask by remember(target, connection) { mutableStateOf<TaskLocation?>(null) }
+                LaunchedEffect(target, connection, loading) {
+                    if (target == null || loading) return@LaunchedEffect
+                    val exists = try {
+                        connection != null && target.scope == connection.cursorScope &&
+                            connection.includes(target.task.path) &&
+                            model.repository.note(connection, target.task.path).first() != null
+                    } catch (error: CancellationException) {
+                        throw error
+                    } catch (error: Exception) {
+                        Log.w("TaskListWidget", "Could not open note", error)
+                        false
+                    }
+                    if (exists) {
+                        if (model.endpointSettings) model.showSettings(false)
+                        requestedTask = target.task
+                    } else {
+                        widgetNoteTarget = null
+                        Toast.makeText(this@MainActivity, R.string.task_widget_note_unavailable, Toast.LENGTH_SHORT).show()
+                    }
+                }
                 val screenState = rememberSaveableStateHolder()
                 when {
                     model.loading -> VaultLoadingScreen(model.error)
                     connection == null || model.endpointSettings -> VaultSettingsScreen(model)
                     else -> key(connection.scope, connection.directory) {
-                        VaultScreen(model, connection, lifecycle, screenState, editorFocus, onExit = ::finish) { status ->
+                        VaultScreen(
+                            model, connection, lifecycle, screenState, editorFocus,
+                            requestedTask = requestedTask,
+                            onNoteRequestHandled = { if (widgetNoteTarget == target) widgetNoteTarget = null },
+                            onExit = ::finish,
+                        ) { status ->
                             if (debug && (status == RemoteSyncStatus.Listing || status == RemoteSyncStatus.Current)) {
                                 val elapsed = SystemClock.elapsedRealtime() - startedAt
                                 if (!loggedReachable) {
@@ -73,6 +123,18 @@ class MainActivity : ComponentActivity() {
     }
 }
 
+private fun Intent.widgetNoteTarget(): WidgetNoteTarget? =
+    if (action == ACTION_OPEN_WIDGET_NOTE) extras?.widgetNoteTarget() else null
+
+private fun Bundle.widgetNoteTarget(): WidgetNoteTarget? {
+    val scope = getString(EXTRA_WIDGET_NOTE_SCOPE) ?: return null
+    val path = getString(EXTRA_WIDGET_NOTE_PATH)?.takeIf { it.isNotBlank() } ?: return null
+    val index = getInt(EXTRA_WIDGET_TASK_INDEX, -1)
+    if (index < 0) return null
+    val source = getString(EXTRA_WIDGET_TASK_SOURCE) ?: return null
+    return WidgetNoteTarget(scope, TaskLocation(path, index, source))
+}
+
 private data class EditorNote(val note: Note? = null, val loading: Boolean = true)
 
 @Composable
@@ -82,6 +144,8 @@ private fun VaultScreen(
     lifecycle: Lifecycle,
     screenState: SaveableStateHolder,
     editorFocus: EditorFocus,
+    requestedTask: TaskLocation?,
+    onNoteRequestHandled: () -> Unit,
     onExit: () -> Unit,
     onStatus: (RemoteSyncStatus) -> Unit,
 ) {
@@ -142,7 +206,7 @@ private fun VaultScreen(
             busy = model.busy,
             error = model.error,
             editedPath = model.edit?.path,
-            editor = { path, reset, newNote ->
+            editor = { path, reset, newNote, taskToReveal ->
                 val editorNote = if (path == null) null else key(path) {
                     observeVaultNote(model, connection, path, lifecycle)
                 }
@@ -153,6 +217,7 @@ private fun VaultScreen(
                     loading = editorNote?.loading == true,
                     model = model,
                     newNote = newNote,
+                    taskToReveal = taskToReveal,
                     editorFocus = editorFocus,
                     editorInput = editorInput,
                 )
@@ -173,6 +238,8 @@ private fun VaultScreen(
             },
             onSettings = { model.showSettings(true) },
             onCompleteTask = model::completeTask,
+            requestedTask = requestedTask,
+            onNoteRequestHandled = onNoteRequestHandled,
         )
     }
 }

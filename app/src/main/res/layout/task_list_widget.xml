@@ -1,0 +1,47 @@
+<?xml version="1.0" encoding="utf-8"?>
+<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    android:id="@android:id/background"
+    android:layout_width="match_parent"
+    android:layout_height="match_parent"
+    android:background="@drawable/task_list_widget_background"
+    android:clipToOutline="true"
+    android:orientation="vertical"
+    android:padding="12dp">
+
+    <TextView
+        android:id="@+id/task_widget_header"
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:accessibilityHeading="true"
+        android:gravity="center_vertical"
+        android:minHeight="48dp"
+        android:paddingHorizontal="8dp"
+        android:text="@string/task_widget_title"
+        android:textColor="@color/task_widget_text"
+        android:textSize="20sp"
+        android:textStyle="bold" />
+
+    <FrameLayout
+        android:layout_width="match_parent"
+        android:layout_height="0dp"
+        android:layout_weight="1">
+
+        <ListView
+            android:id="@+id/task_widget_list"
+            android:layout_width="match_parent"
+            android:layout_height="match_parent"
+            android:divider="@color/task_widget_divider"
+            android:dividerHeight="1dp"
+            android:visibility="gone" />
+
+        <TextView
+            android:id="@+id/task_widget_empty"
+            android:layout_width="match_parent"
+            android:layout_height="match_parent"
+            android:gravity="center"
+            android:paddingHorizontal="8dp"
+            android:text="@string/vault_tasks_empty"
+            android:textColor="@color/task_widget_secondary_text"
+            android:textSize="14sp" />
+    </FrameLayout>
+</LinearLayout>

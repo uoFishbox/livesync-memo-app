@@ -85,12 +85,20 @@ internal fun VaultTaskLayout(
     busy: Boolean,
     editedPath: String?,
     onCompleteTask: (String, NoteTaskList, Int) -> Unit,
-    onOpenNote: (path: String, onOpened: () -> Unit) -> Unit,
+    onOpenTask: (TaskLocation, onOpened: () -> Unit) -> Unit,
+    requestedTask: TaskLocation?,
+    onNoteRequestHandled: () -> Unit,
     content: @Composable (Modifier, openTasks: () -> Unit) -> Unit,
 ) {
     val drawer = rememberDrawerState(DrawerValue.Closed)
     val scope = rememberCoroutineScope()
     val closeTasks: () -> Unit = { scope.launch { drawer.close() } }
+    LaunchedEffect(requestedTask, busy) {
+        if (requestedTask != null && !busy) {
+            onOpenTask(requestedTask, closeTasks)
+            onNoteRequestHandled()
+        }
+    }
     ModalNavigationDrawer(
         drawerState = drawer,
         gesturesEnabled = drawer.isOpen,
@@ -104,7 +112,7 @@ internal fun VaultTaskLayout(
                     busy = busy,
                     editedPath = editedPath,
                     onCompleteTask = onCompleteTask,
-                    onOpenNote = { path -> onOpenNote(path, closeTasks) },
+                    onOpenTask = { task -> onOpenTask(task, closeTasks) },
                     onClose = closeTasks,
                     reminderPermissions = { TaskReminderPermissions() },
                 )
@@ -133,7 +141,7 @@ private fun VaultTaskPanel(
     busy: Boolean,
     editedPath: String?,
     onCompleteTask: (String, NoteTaskList, Int) -> Unit,
-    onOpenNote: (String) -> Unit,
+    onOpenTask: (TaskLocation) -> Unit,
     onClose: () -> Unit,
     reminderPermissions: @Composable () -> Unit,
 ) {
@@ -347,7 +355,9 @@ private fun VaultTaskPanel(
                                                 task = task,
                                                 scheduledTime = task.dueAt?.format(timeFormat),
                                                 onComplete = { onCompleteTask(note.path, note.taskList, originalIndex) },
-                                                onOpenNote = { onOpenNote(note.path) },
+                                                onOpenNote = {
+                                                    onOpenTask(TaskLocation(note.path, originalIndex, task.sourceText))
+                                                },
                                                 canComplete = !busy && editedPath != note.path,
                                                 canOpen = !busy,
                                             )
@@ -367,7 +377,9 @@ private fun VaultTaskPanel(
                                             task = task,
                                             scheduledTime = null,
                                             onComplete = { onCompleteTask(note.path, note.taskList, index) },
-                                            onOpenNote = { onOpenNote(note.path) },
+                                            onOpenNote = {
+                                                onOpenTask(TaskLocation(note.path, index, task.sourceText))
+                                            },
                                             canComplete = !busy && editedPath != note.path,
                                             canOpen = !busy,
                                         )
@@ -609,7 +621,7 @@ private fun VaultTaskPanelPreview() {
                 busy = false,
                 editedPath = null,
                 onCompleteTask = { _, _, _ -> },
-                onOpenNote = {},
+                onOpenTask = {},
                 onClose = {},
                 reminderPermissions = {},
             )
@@ -640,7 +652,7 @@ private fun VaultTaskPanelManyFuturePreview() {
                 busy = false,
                 editedPath = null,
                 onCompleteTask = { _, _, _ -> },
-                onOpenNote = {},
+                onOpenTask = {},
                 onClose = {},
                 reminderPermissions = {},
             )

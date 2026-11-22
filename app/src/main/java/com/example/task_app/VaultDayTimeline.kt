@@ -40,7 +40,7 @@ internal fun VaultDayTimeline(
     busy: Boolean,
     editedPath: String?,
     onCompleteTask: (String, NoteTaskList, Int) -> Unit,
-    onOpenNote: (String) -> Unit,
+    onOpenTask: (TaskLocation) -> Unit,
 ) {
     val entries = remember(notes, tasks) {
         notes.flatMap { note ->
@@ -86,7 +86,7 @@ internal fun VaultDayTimeline(
                     task = entry.task,
                     scheduledTime = entry.task.dueAt?.format(timeFormat),
                     onComplete = { onCompleteTask(entry.path, entry.list, entry.index) },
-                    onOpenNote = { onOpenNote(entry.path) },
+                    onOpenNote = { onOpenTask(TaskLocation(entry.path, entry.index, entry.task.sourceText)) },
                     canComplete = !busy && editedPath != entry.path,
                     canOpen = !busy,
                 )

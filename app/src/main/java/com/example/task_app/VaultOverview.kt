@@ -33,6 +33,7 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.remember
@@ -70,7 +71,7 @@ internal fun VaultOverview(
     busy: Boolean,
     error: String?,
     editedPath: String?,
-    editor: @Composable (path: String?, reset: Int, newNote: NewNoteActions?) -> Unit,
+    editor: @Composable (path: String?, reset: Int, newNote: NewNoteActions?, taskToReveal: TaskLocation?) -> Unit,
     onLeave: (onSaved: () -> Unit, onFailure: () -> Unit) -> Unit,
     onDiscard: () -> Unit,
     onExit: () -> Unit,
@@ -79,12 +80,18 @@ internal fun VaultOverview(
     onSettings: () -> Unit,
     onCompleteTask: (String, NoteTaskList, Int) -> Unit,
     today: LocalDate = LocalDate.now(),
+    requestedTask: TaskLocation? = null,
+    onNoteRequestHandled: () -> Unit = {},
 ) {
     var selectedDay by rememberSaveable { mutableStateOf(today.toEpochDay()) }
     val selectedDate = LocalDate.ofEpochDay(selectedDay)
     val notes = overview?.dates?.get(selectedDate).orEmpty()
     var selectedPath by rememberSaveable { mutableStateOf<String?>(null) }
     val path = editedPath ?: selectedPath ?: notes.firstOrNull()?.path
+    var taskToReveal by remember { mutableStateOf<TaskLocation?>(null) }
+    LaunchedEffect(path) {
+        if (taskToReveal?.path != path) taskToReveal = null
+    }
     var afterDiscard by remember { mutableStateOf<(() -> Unit)?>(null) }
     var editorReset by remember { mutableIntStateOf(0) }
     var timelineVisible by rememberSaveable { mutableStateOf(false) }
@@ -94,6 +101,16 @@ internal fun VaultOverview(
 
     fun leaveNote(action: () -> Unit) {
         onLeave(action) { afterDiscard = action }
+    }
+
+    fun openTask(task: TaskLocation, onOpened: () -> Unit = {}) {
+        leaveNote {
+            task.path.dailyNoteDate()?.let { selectedDay = it.toEpochDay() }
+            selectedPath = task.path
+            timelineVisible = false
+            taskToReveal = task
+            onOpened()
+        }
     }
 
     fun createItem(task: Boolean) = onCreateItem(selectedDate, task)
@@ -133,19 +150,9 @@ internal fun VaultOverview(
         busy = busy,
         editedPath = editedPath,
         onCompleteTask = onCompleteTask,
-        onOpenNote = { notePath, closeTasks ->
-            if (notePath == path) {
-                timelineVisible = false
-                closeTasks()
-            } else {
-                leaveNote {
-                    notePath.dailyNoteDate()?.let { selectedDay = it.toEpochDay() }
-                    selectedPath = notePath
-                    timelineVisible = false
-                    closeTasks()
-                }
-            }
-        },
+        requestedTask = requestedTask,
+        onNoteRequestHandled = onNoteRequestHandled,
+        onOpenTask = ::openTask,
     ) { modifier, openTasks ->
         Column(modifier) {
             VaultCalendarTimelineLayout(
@@ -175,6 +182,7 @@ internal fun VaultOverview(
                                     } else {
                                         null
                                     },
+                                    taskToReveal?.takeIf { it.path == path },
                                 )
                             }
                             if (notes.size > 1) {
@@ -218,12 +226,7 @@ internal fun VaultOverview(
                         busy = busy,
                         editedPath = editedPath,
                         onCompleteTask = onCompleteTask,
-                        onOpenNote = { notePath ->
-                            leaveNote {
-                                selectedPath = notePath
-                                timelineVisible = false
-                            }
-                        },
+                        onOpenTask = { task -> openTask(task) },
                     )
                 },
             )
@@ -560,7 +563,7 @@ private fun VaultOverviewPreviewContent(darkTheme: Boolean) {
             busy = false,
             error = null,
             editedPath = null,
-            editor = { _, _, _ ->
+            editor = { _, _, _, _ ->
                 Surface(
                     modifier = Modifier.fillMaxSize().padding(horizontal = 16.dp),
                     shape = MaterialTheme.shapes.large,

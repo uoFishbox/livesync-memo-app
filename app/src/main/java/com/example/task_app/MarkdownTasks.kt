@@ -22,6 +22,10 @@ internal fun String.toNoteTask(dailyDate: LocalDate?): NoteTask {
     return NoteTask(this, title, dailyDate.atTime(LocalTime.parse(time)))
 }
 
+internal class TaskLocation(val path: String, val index: Int, val sourceText: String)
+
+internal data class MarkdownTaskLine(val number: Int, val text: String)
+
 private val uncheckedItem = Regex("""-[ \t]+\[ \][ \t]+(.+)""")
 
 internal fun extractTaskTitles(body: String): String {
@@ -30,18 +34,27 @@ internal fun extractTaskTitles(body: String): String {
 }
 
 internal fun completeMarkdownTask(body: String, index: Int, title: String): String? {
-    if (index < 0) return null
-    val task = uncheckedTasks(body).elementAtOrNull(index) ?: return null
-    if (task.title != title) return null
+    val task = uncheckedTaskAt(body, index, title) ?: return null
     return body.replaceRange(task.checkOffset, task.checkOffset + 1, "x")
 }
 
+internal fun findMarkdownTaskLine(body: String, index: Int, sourceText: String): MarkdownTaskLine? {
+    val task = uncheckedTaskAt(body, index, sourceText) ?: return null
+    val number = lineBreak.findAll(body)
+        .takeWhile { it.range.first < task.line.range.first }.count() + 1
+    return MarkdownTaskLine(number, task.line.value)
+}
+
+private fun uncheckedTaskAt(body: String, index: Int, sourceText: String): UncheckedTask? =
+    uncheckedTasks(body).elementAtOrNull(index)?.takeIf { it.title == sourceText }
+
+private val lineBreak = Regex("\\r\\n|[\\r\\n]")
 private val nonEmptyLine = Regex("[^\\r\\n]+")
-private data class UncheckedTask(val title: String, val checkOffset: Int)
+private data class UncheckedTask(val title: String, val checkOffset: Int, val line: MatchResult)
 
 private fun uncheckedTasks(body: String): Sequence<UncheckedTask> =
     nonEmptyLine.findAll(body).mapNotNull { line ->
         val item = uncheckedItem.matchEntire(line.value.trim()) ?: return@mapNotNull null
         val checkOffset = line.range.first + line.value.indexOf("[ ]") + 1
-        UncheckedTask(item.groupValues[1], checkOffset)
+        UncheckedTask(item.groupValues[1], checkOffset, line)
     }

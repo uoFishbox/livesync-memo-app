@@ -1,6 +1,7 @@
 import { indentUnit } from '@codemirror/language'
-import { Compartment, EditorState, Transaction } from '@codemirror/state'
-import { EditorView, minimalSetup } from 'codemirror'
+import { Compartment, EditorState, StateEffect, StateField, Transaction } from '@codemirror/state'
+import { Decoration, EditorView } from '@codemirror/view'
+import { minimalSetup } from 'codemirror'
 import { indentListItem, outdentListItem, wysiwyg } from '@type32/codemirror-rich-obsidian-editor'
 import { listEditing, toggleListItem } from './editor-list.mjs'
 import { normalizeEditorBody, resolveEditorSync, syncEditorBody } from './editor-sync.mjs'
@@ -8,7 +9,22 @@ import 'katex/dist/katex.min.css'
 import '@type32/codemirror-rich-obsidian-editor/editor.css'
 
 const tabSize = 4
+const taskHighlightDurationMs = 1000
 const editing = new Compartment()
+const revealTaskLine = StateEffect.define()
+const taskLineDecoration = Decoration.line({ class: 'cm-task-jump' })
+const taskHighlight = StateField.define({
+    create: () => Decoration.none,
+    update(highlight, transaction) {
+        for (const effect of transaction.effects) {
+            if (effect.is(revealTaskLine)) {
+                return effect.value == null ? Decoration.none : Decoration.set([taskLineDecoration.range(effect.value)])
+            }
+        }
+        return transaction.docChanged ? Decoration.none : highlight
+    },
+    provide: field => EditorView.decorations.from(field),
+})
 
 let view
 let extensions
@@ -17,6 +33,7 @@ let lineEnding
 let displayedId
 let displayedSession
 let paused = false
+let taskHighlightTimeout
 
 function bodyOf(state) {
     return state.doc.toString().replaceAll('\n', lineEnding)
@@ -29,6 +46,7 @@ function createExtensions(dark) {
         editing.of([]),
         wysiwyg(),
         listEditing,
+        taskHighlight,
         EditorState.tabSize.of(tabSize),
         indentUnit.of(' '.repeat(tabSize)),
         EditorView.lineWrapping,
@@ -44,6 +62,9 @@ function createExtensions(dark) {
             '&.cm-focused': { outline: 'none' },
             '.cm-scroller': { overflow: 'auto', lineHeight: '1.55' },
             '.cm-content': { padding: '12px' },
+            '.cm-line.cm-task-jump': {
+                backgroundColor: dark ? 'rgba(255, 210, 95, 0.24)' : 'rgba(255, 193, 7, 0.30)',
+            },
         }, { dark }),
         EditorView.updateListener.of(update => {
             if (update.transactions.some(tr => tr.docChanged && !tr.annotation(Transaction.remote))) {
@@ -60,6 +81,7 @@ function openDocument(body, dark) {
     const state = initial.update({ selection: { anchor: initial.doc.length } }).state
     const hadFocus = view?.hasFocus
     // setState leaves Android's EditContext on the previous document and selection.
+    clearTimeout(taskHighlightTimeout)
     view?.destroy()
     paused = false
     view = new EditorView({ parent: document.querySelector('#editor'), state })
@@ -98,6 +120,23 @@ window.NoteEditor = {
         if (displayedSession !== session || paused) return false
         view.focus()
         return view.hasFocus
+    },
+    revealTask(session, number, text) {
+        if (displayedSession !== session) return
+        clearTimeout(taskHighlightTimeout)
+        const editor = view
+        const doc = editor.state.doc
+        const line = number > 0 && number <= doc.lines ? doc.line(number) : null
+        if (line?.text !== text) {
+            editor.dispatch({ effects: revealTaskLine.of(null) })
+            return
+        }
+        editor.dispatch({
+            effects: [revealTaskLine.of(line.from), EditorView.scrollIntoView(line.from, { y: 'center' })],
+        })
+        taskHighlightTimeout = setTimeout(() => {
+            editor.dispatch({ effects: revealTaskLine.of(null) })
+        }, taskHighlightDurationMs)
     },
     toggleItem(session, task) {
         if (displayedSession !== session || paused) return

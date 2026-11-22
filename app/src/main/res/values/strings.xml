@@ -105,6 +105,10 @@
     <string name="vault_reset">リセット</string>
     <string name="vault_connect">接続</string>
     <string name="vault_checking_connection">接続を確認中</string>
+    <string name="task_widget_title">タスク一覧</string>
+    <string name="task_widget_description">同期フォルダの未完了タスクを表示します</string>
+    <string name="task_widget_load_error">タスクを読み込めませんでした</string>
+    <string name="task_widget_note_unavailable">タスクのノートを開けませんでした</string>
     <string name="vault_tasks">タスク</string>
     <string name="vault_tasks_title">タスク</string>
     <string name="vault_tasks_count">未完了 %1$d 件</string>

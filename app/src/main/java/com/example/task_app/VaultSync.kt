@@ -37,6 +37,7 @@ internal class VaultSync private constructor(context: Context) {
         .build()
     val repository = NoteRepository(database, client)
     val reminders = TaskReminders(context, settings, database)
+    private val taskWidgetUpdates = TaskListWidgetUpdates(context, database)
     private val work = WorkManager.getInstance(context)
     private val activeConnection = Mutex()
     private val uploadScheduling = Mutex()
@@ -49,12 +50,14 @@ internal class VaultSync private constructor(context: Context) {
     suspend fun saveConnection(connection: VaultConnection) = activeConnection.withLock {
         withContext(Dispatchers.IO) { settings.save(connection) }
         reminders.requestRefresh()
+        taskWidgetUpdates.connectionChanged()
         uploadState.value = null
     }
 
     suspend fun clearConnection() = activeConnection.withLock {
         withContext(Dispatchers.IO) { settings.clear() }
         reminders.requestRefresh()
+        taskWidgetUpdates.connectionChanged()
         uploadState.value = null
         work.cancelUniqueWork(REFRESH_WORK).await()
         work.cancelUniqueWork(UPLOAD_WORK).await()

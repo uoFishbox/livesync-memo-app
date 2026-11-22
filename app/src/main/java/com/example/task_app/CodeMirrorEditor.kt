@@ -106,6 +106,7 @@ internal fun CodeMirrorEditor(
     onEdit: (Note?, String, String) -> Unit,
     editorFocus: EditorFocus,
     editorInput: EditorInput,
+    taskToReveal: TaskLocation?,
     modifier: Modifier = Modifier,
     // Replaces the editor and its toolbar, e.g. for a conflicting or a removed note.
     hidden: Boolean,
@@ -155,7 +156,7 @@ internal fun CodeMirrorEditor(
                 if (editor === it) editor = null
                 it.release()
             },
-            update = { it.show(document, note, edit, savedNote, hidden, noNote) },
+            update = { it.show(document, note, edit, savedNote, hidden, noNote, taskToReveal) },
         )
         if (!hidden) {
             val ready = document != null && readyDocument == document
@@ -241,6 +242,7 @@ internal class NoteEditorWebView(
         val document: EditorDocument,
         val note: Note?,
         val saved: Note?,
+        val body: String,
     )
 
     private class Capture(val token: Int, val session: Int) {
@@ -264,6 +266,8 @@ internal class NoteEditorWebView(
     private var requestedDocument: EditorDocument? = null
     private var requestedNote: Note? = null
     private var requestedEdit: NoteEdit? = null
+    private var requestedTask: TaskLocation? = null
+    private var revealedTask: TaskLocation? = null
     private var offered: Snapshot? = null
     private var displayed: Snapshot? = null
     private var version = 0
@@ -340,6 +344,7 @@ internal class NoteEditorWebView(
         savedNote: Note?,
         hidden: Boolean,
         noNote: Boolean,
+        taskToReveal: TaskLocation?,
     ) {
         // The note of the previous day never stays behind while the selected day has none.
         this.hidden = hidden || noNote
@@ -349,6 +354,7 @@ internal class NoteEditorWebView(
             onDocumentReady(null)
             offered = null
             saved = null
+            revealedTask = null
         } else if (savedNote != lastSave && savedNote?.path == document?.path) {
             saved = savedNote
             // The next change can arrive while Room or the WebView is still acknowledging the save.
@@ -358,8 +364,10 @@ internal class NoteEditorWebView(
         requestedDocument = document
         requestedNote = note
         requestedEdit = edit
+        requestedTask = taskToReveal
         updateVisibility()
         sendDocument()
+        revealTask()
         focusEditor()
     }
 
@@ -373,13 +381,13 @@ internal class NoteEditorWebView(
         if (previous != null && (edit != null || (previous.note == note && saved == null))) return
         val id = ++version
         val session = previous?.session ?: id
-        val snapshot = Snapshot(id, session, document, note, saved)
+        val stored = note?.body.orEmpty()
+        val edited = edit?.body?.takeUnless { it == stored }
+        val snapshot = Snapshot(id, session, document, note, saved, edited ?: stored)
         offered = snapshot
         this.saved = null
         if (pending.isEmpty()) postDelayed(syncTimeout, EDITOR_READY_TIMEOUT_MS)
         pending[id] = snapshot
-        val stored = note?.body.orEmpty()
-        val edited = edit?.body?.takeUnless { it == stored }
         evaluateJavascript(
             "NoteEditor.sync($id,$session,${JSONObject.quote(stored)},${edited?.let(JSONObject::quote) ?: "null"}," +
                 "${saved?.body?.let(JSONObject::quote) ?: "null"},$dark)",
@@ -409,6 +417,7 @@ internal class NoteEditorWebView(
         if (hasFocus()) clearFocus()
         evaluateJavascript("NoteEditor.resume(${request.session})", null)
         sendDocument()
+        revealTask()
     }
 
     private fun focusEditor() {
@@ -471,6 +480,20 @@ internal class NoteEditorWebView(
         !released && !hidden && isShown && pageState == PageState.Ready && capture == null &&
             snapshot.document == requestedDocument && snapshot.session == offered?.session &&
             snapshot.session == displayed?.session
+
+    private fun revealTask() {
+        val task = requestedTask ?: return
+        val snapshot = displayed ?: return
+        if (task === revealedTask || task.path != snapshot.document.path ||
+            pending.isNotEmpty() || !isCurrentEditor(snapshot)
+        ) return
+
+        val line = findMarkdownTaskLine(snapshot.body, task.index, task.sourceText)
+        val number = line?.number ?: 0
+        val text = JSONObject.quote(line?.text.orEmpty())
+        revealedTask = task
+        evaluateJavascript("NoteEditor.revealTask(${snapshot.session},$number,$text)", null)
+    }
 
     fun toggleItem(document: EditorDocument?, task: Boolean) =
         runEditCommand(document) { session -> "NoteEditor.toggleItem($session,$task)" }
@@ -539,13 +562,18 @@ internal class NoteEditorWebView(
                 val snapshot = pending.remove(id) ?: return@post
                 if (pending.isEmpty()) removeCallbacks(syncTimeout)
                 if (applied) {
-                    displayed = if (usedSavedBody) snapshot.copy(note = snapshot.saved) else snapshot
+                    displayed = if (usedSavedBody && snapshot.saved != null) {
+                        snapshot.copy(note = snapshot.saved, body = snapshot.saved.body)
+                    } else {
+                        snapshot
+                    }
                     if (snapshot.document == requestedDocument && snapshot.session == offered?.session) {
                         onDocumentReady(snapshot.document)
                     }
                     updateVisibility()
                     focusEditor()
                 }
+                revealTask()
             }
         }
 
@@ -556,7 +584,10 @@ internal class NoteEditorWebView(
                 val snapshot = displayed?.takeIf {
                     it.id == id && it.session == request.session && it.document == requestedDocument
                 }
-                if (snapshot != null && changed) onEdit(snapshot.note, snapshot.document.path, body)
+                if (snapshot != null) {
+                    displayed = snapshot.copy(body = body)
+                    if (changed) onEdit(snapshot.note, snapshot.document.path, body)
+                }
                 request.result.complete(snapshot != null)
             }
         }
@@ -569,6 +600,7 @@ internal class NoteEditorWebView(
                 if (snapshot.id == id && snapshot.document == requestedDocument &&
                     snapshot.session == offered?.session
                 ) {
+                    displayed = snapshot.copy(body = body)
                     onEdit(snapshot.note, snapshot.document.path, body)
                 }
             }
