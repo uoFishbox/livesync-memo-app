@@ -18,15 +18,18 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.size
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.IconButtonColors
 import androidx.compose.material3.IconButtonDefaults
+import androidx.compose.material3.LocalMinimumInteractiveComponentSize
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -48,6 +51,11 @@ private const val EDITOR_PAGE = EDITOR_ORIGIN + "index.html"
 private const val EDITOR_BRIDGE = "NativeNoteEditor"
 private const val EDITOR_READY_TIMEOUT_MS = 10_000L
 private const val EDITOR_FOCUS_TIMEOUT_MS = 500L
+
+/** Toolbar under the editor: a trimmed touch target, a smaller glyph, and a tight gap. */
+private val EDITOR_COMMAND_SIZE = 40.dp
+private val EDITOR_COMMAND_ICON_SIZE = 20.dp
+private val EDITOR_COMMAND_GAP = 4.dp
 
 internal data class EditorDocument(val path: String, val reset: Int)
 
@@ -176,46 +184,55 @@ internal fun CodeMirrorEditor(
                 }
             }
             HorizontalDivider()
-            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                EditorCommand(
-                    icon = R.drawable.ic_vault_editor_add_task,
-                    label = R.string.vault_editor_toggle_task,
-                    enabled = itemEnabled,
-                    colors = colors,
-                    onClick = {
-                        if (newNote != null) newNote.createItem(true) else editor?.toggleItem(document, task = true)
-                    },
-                )
-                EditorCommand(
-                    icon = R.drawable.ic_vault_editor_add_list,
-                    label = R.string.vault_editor_toggle_list,
-                    enabled = itemEnabled,
-                    colors = colors,
-                    onClick = {
-                        if (newNote != null) newNote.createItem(false) else editor?.toggleItem(document, task = false)
-                    },
-                )
-                EditorCommand(
-                    icon = R.drawable.ic_vault_editor_indent,
-                    label = R.string.vault_editor_indent,
-                    enabled = ready,
-                    colors = colors,
-                    onClick = { editor?.changeIndent(document, increase = true) },
-                )
-                EditorCommand(
-                    icon = R.drawable.ic_vault_editor_outdent,
-                    label = R.string.vault_editor_outdent,
-                    enabled = ready,
-                    colors = colors,
-                    onClick = { editor?.changeIndent(document, increase = false) },
-                )
-                EditorCommand(
-                    icon = R.drawable.ic_vault_editor_at_sign,
-                    label = R.string.vault_editor_insert_time,
-                    enabled = ready,
-                    colors = colors,
-                    onClick = { editor?.insertTimeTrigger(document) },
-                )
+            // A compact bar: the touch targets are trimmed to the button's own 40dp surface so the
+            // icons sit closer together and the row stays out of the way of the text.
+            CompositionLocalProvider(
+                LocalMinimumInteractiveComponentSize provides EDITOR_COMMAND_SIZE,
+            ) {
+                Row(
+                    Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(EDITOR_COMMAND_GAP),
+                ) {
+                    EditorCommand(
+                        icon = R.drawable.ic_vault_editor_add_task,
+                        label = R.string.vault_editor_toggle_task,
+                        enabled = itemEnabled,
+                        colors = colors,
+                        onClick = {
+                            if (newNote != null) newNote.createItem(true) else editor?.toggleItem(document, task = true)
+                        },
+                    )
+                    EditorCommand(
+                        icon = R.drawable.ic_vault_editor_add_list,
+                        label = R.string.vault_editor_toggle_list,
+                        enabled = itemEnabled,
+                        colors = colors,
+                        onClick = {
+                            if (newNote != null) newNote.createItem(false) else editor?.toggleItem(document, task = false)
+                        },
+                    )
+                    EditorCommand(
+                        icon = R.drawable.ic_vault_editor_indent,
+                        label = R.string.vault_editor_indent,
+                        enabled = ready,
+                        colors = colors,
+                        onClick = { editor?.changeIndent(document, increase = true) },
+                    )
+                    EditorCommand(
+                        icon = R.drawable.ic_vault_editor_outdent,
+                        label = R.string.vault_editor_outdent,
+                        enabled = ready,
+                        colors = colors,
+                        onClick = { editor?.changeIndent(document, increase = false) },
+                    )
+                    EditorCommand(
+                        icon = R.drawable.ic_vault_editor_at_sign,
+                        label = R.string.vault_editor_insert_time,
+                        enabled = ready,
+                        colors = colors,
+                        onClick = { editor?.insertTimeTrigger(document) },
+                    )
+                }
             }
         }
     }
@@ -229,8 +246,17 @@ private fun EditorCommand(
     colors: IconButtonColors,
     onClick: () -> Unit,
 ) {
-    IconButton(onClick = onClick, enabled = enabled, colors = colors) {
-        Icon(painter = painterResource(icon), contentDescription = stringResource(label))
+    IconButton(
+        onClick = onClick,
+        modifier = Modifier.size(EDITOR_COMMAND_SIZE),
+        enabled = enabled,
+        colors = colors,
+    ) {
+        Icon(
+            painter = painterResource(icon),
+            contentDescription = stringResource(label),
+            modifier = Modifier.size(EDITOR_COMMAND_ICON_SIZE),
+        )
     }
 }
 
