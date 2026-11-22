@@ -43,7 +43,6 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.draw.rotate
-import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.layout.Layout
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
@@ -73,7 +72,6 @@ import kotlinx.coroutines.launch
 private const val CalendarMaxYear = 9999
 private const val CalendarMonthCount = CalendarMaxYear * 12
 private const val DaysPerWeek = 7
-private const val NoteContainerFraction = 0.45f
 
 // Kept compact so the month grid stays short and leaves room for the editor above it.
 private val CalendarDayMinHeight = 42.dp
@@ -90,7 +88,6 @@ private val calendarWeekdayLabels = (listOf(DayOfWeek.SUNDAY) + DayOfWeek.entrie
 
 @Composable
 internal fun VaultCalendar(
-    noteDates: Set<LocalDate>,
     taskDates: Set<LocalDate>,
     selectedDate: LocalDate,
     today: LocalDate,
@@ -116,7 +113,6 @@ internal fun VaultCalendar(
             CalendarMonth(
                 month = calendarMonthAt(monthPage),
                 today = today,
-                noteDates = noteDates,
                 taskDates = taskDates,
                 selectedDate = selectedDate,
                 daysEnabled = !busy,
@@ -373,7 +369,6 @@ private fun calendarMonthAt(page: Int): YearMonth =
 private fun CalendarMonth(
     month: YearMonth,
     today: LocalDate,
-    noteDates: Set<LocalDate>,
     taskDates: Set<LocalDate>,
     selectedDate: LocalDate,
     daysEnabled: Boolean,
@@ -400,7 +395,6 @@ private fun CalendarMonth(
                 CalendarDay(
                     date = date,
                     today = date == today,
-                    hasNote = date in noteDates,
                     hasTasks = date in taskDates,
                     isSelected = date == selectedDate,
                     enabled = daysEnabled,
@@ -470,7 +464,6 @@ private fun CalendarMonth(
 private fun CalendarDay(
     date: LocalDate,
     today: Boolean,
-    hasNote: Boolean,
     hasTasks: Boolean,
     isSelected: Boolean,
     enabled: Boolean,
@@ -489,14 +482,7 @@ private fun CalendarDay(
         today -> Modifier.border(2.dp, colors.primary, shape)
         else -> Modifier
     }
-    // Notes are highlighted with a muted tint of primaryContainer so that the selected day and today
-    // keep the visual emphasis, while days with notes stay noticeable at a glance.
-    val noteContainerColor = lerp(colors.surface, colors.primaryContainer, NoteContainerFraction)
-    val containerColor = when {
-        isSelected -> colors.primary
-        hasNote -> noteContainerColor
-        else -> colors.surface
-    }
+    val containerColor = if (isSelected) colors.primary else colors.surface
     val contentColor = when {
         isSelected -> colors.onPrimary
         today -> colors.primary

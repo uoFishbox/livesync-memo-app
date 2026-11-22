@@ -202,7 +202,6 @@ internal fun VaultOverview(
                 },
                 calendar = { timelineGesture ->
                     VaultCalendar(
-                        noteDates = overview?.dates?.keys.orEmpty(),
                         taskDates = overview?.taskDates.orEmpty(),
                         selectedDate = selectedDate,
                         today = today,
