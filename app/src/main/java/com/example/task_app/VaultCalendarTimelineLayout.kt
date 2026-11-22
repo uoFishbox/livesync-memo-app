@@ -109,7 +109,7 @@ internal fun VaultCalendarTimelineLayout(
         modifier = modifier.clipToBounds(),
         content = {
             Box(Modifier.onSizeChanged { editorHeight = it.height }) { editor() }
-            Box(Modifier.padding(top = 12.dp)) { calendar(timelineGesture) }
+            Box(Modifier.padding(top = 8.dp)) { calendar(timelineGesture) }
             Box { timeline() }
         },
     ) { measurables, constraints ->

@@ -73,6 +73,11 @@ private const val CalendarMaxYear = 9999
 private const val CalendarMonthCount = CalendarMaxYear * 12
 private const val DaysPerWeek = 7
 private const val NoteContainerFraction = 0.45f
+
+// Kept compact so the month grid stays short and leaves room for the editor above it.
+private val CalendarDayMinHeight = 42.dp
+private val CalendarWeekdayVerticalPadding = 6.dp
+private val CalendarRowSpacing = 3.dp
 private val calendarWeekdayLabels = (listOf(DayOfWeek.SUNDAY) + DayOfWeek.entries.take(6))
     .map { it.getDisplayName(TextStyle.SHORT, Locale.JAPANESE) }
 
@@ -374,7 +379,7 @@ private fun CalendarMonth(
             for (label in calendarWeekdayLabels) {
                 Text(
                     text = label,
-                    modifier = Modifier.padding(vertical = 8.dp),
+                    modifier = Modifier.padding(vertical = CalendarWeekdayVerticalPadding),
                     style = weekdayStyle,
                     color = weekdayColor,
                     textAlign = TextAlign.Center,
@@ -394,7 +399,7 @@ private fun CalendarMonth(
         },
     ) { measurables, constraints ->
         val width = constraints.maxWidth
-        val rowSpacing = 4.dp.roundToPx()
+        val rowSpacing = CalendarRowSpacing.roundToPx()
         val columnSpacing = minOf(rowSpacing, width / (DaysPerWeek - 1))
         val cellsWidth = width - columnSpacing * (DaysPerWeek - 1)
         val columnWidth = (cellsWidth.toFloat() / DaysPerWeek).roundToInt()
@@ -486,7 +491,7 @@ private fun CalendarDay(
     Text(
         text = date.dayOfMonth.toString(),
         modifier = Modifier
-            .heightIn(min = 48.dp)
+            .heightIn(min = CalendarDayMinHeight)
             .clip(shape)
             .background(containerColor)
             .clickable(enabled = enabled, role = Role.Button, onClick = onClick)
