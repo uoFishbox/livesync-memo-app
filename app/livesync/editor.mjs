@@ -40,16 +40,22 @@ function createExtensions(dark) {
     ]
 }
 
-function show(body, dark) {
+function show(body, dark, opening = false) {
     extensions ??= createExtensions(dark)
     lineEnding = body.includes('\r\n') ? '\r\n' : '\n'
-    const state = EditorState.create({ doc: body, extensions })
+    let state = EditorState.create({ doc: body, extensions })
+    if (opening) {
+        state = state.update({ selection: { anchor: state.doc.length } }).state
+    }
     if (view) {
         view.setState(state)
         view.scrollDOM.scrollTop = 0
         view.scrollDOM.scrollLeft = 0
     } else {
         view = new EditorView({ parent: document.querySelector('#editor'), state })
+    }
+    if (opening) {
+        view.dispatch({ scrollIntoView: true })
     }
 }
 
@@ -58,7 +64,7 @@ window.NoteEditor = {
         let body = editedBody ?? storedBody
         let usedSavedBody = false
         if (displayedSession !== session) {
-            show(body, dark)
+            show(body, dark, true)
             baseline = storedBody
         } else {
             const current = bodyOf(view.state)
