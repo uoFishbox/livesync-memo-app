@@ -223,6 +223,10 @@ private fun VaultScreen(
                     toolbarSwipeModifier = toolbarSwipeModifier,
                 )
             },
+            onClearEditorFocus = {
+                editorFocus.cancel()
+                editorInput.clearFocus()
+            },
             onLeave = { onSaved, onFailure ->
                 editorFocus.cancel()
                 model.leaveEditor(editorInput, onSaved, onFailure)

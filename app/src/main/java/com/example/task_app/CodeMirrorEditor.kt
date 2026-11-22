@@ -70,6 +70,10 @@ internal class EditorInput {
         if (editor === view) editor = null
     }
 
+    fun clearFocus() {
+        editor?.blurEditor()
+    }
+
     suspend fun captureLatest(): Boolean = editor?.captureLatest() ?: true
 
     fun resume() {
@@ -452,6 +456,14 @@ internal class NoteEditorWebView(
         evaluateJavascript("NoteEditor.resume(${request.session})", null)
         sendDocument()
         revealTask()
+    }
+
+    fun blurEditor() {
+        focusAttempt = null
+        if (!released && pageState == PageState.Ready) {
+            evaluateJavascript("NoteEditor.blur()", null)
+        }
+        if (hasFocus()) clearFocus()
     }
 
     private fun focusEditor() {

@@ -123,6 +123,9 @@ window.NoteEditor = {
         view.focus()
         return view.hasFocus
     },
+    blur() {
+        view?.contentDOM.blur()
+    },
     revealTask(session, number, text) {
         if (displayedSession !== session) return
         clearTimeout(taskHighlightTimeout)
