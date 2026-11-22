@@ -1,8 +1,9 @@
 import { indentUnit } from '@codemirror/language'
-import { EditorState } from '@codemirror/state'
+import { EditorState, Transaction } from '@codemirror/state'
 import { EditorView, minimalSetup } from 'codemirror'
 import { indentListItem, outdentListItem, wysiwyg } from '@type32/codemirror-rich-obsidian-editor'
 import { listEditing, toggleListItem } from './editor-list.mjs'
+import { syncEditorBody } from './editor-sync.mjs'
 import 'katex/dist/katex.min.css'
 import '@type32/codemirror-rich-obsidian-editor/editor.css'
 
@@ -42,26 +43,24 @@ function createExtensions(dark) {
             '.cm-content': { padding: '12px' },
         }, { dark }),
         EditorView.updateListener.of(update => {
-            if (update.docChanged) NativeNoteEditor.onEdit(displayedId, bodyOf(update.state))
+            if (update.transactions.some(tr => tr.docChanged && !tr.annotation(Transaction.remote))) {
+                NativeNoteEditor.onEdit(displayedId, bodyOf(update.state))
+            }
         }),
     ]
 }
 
-function show(body, dark, opening = false) {
+function openDocument(body, dark) {
     extensions ??= createExtensions(dark)
     lineEnding = body.includes('\r\n') ? '\r\n' : '\n'
-    let state = EditorState.create({ doc: body, extensions })
-    if (opening) {
-        state = state.update({ selection: { anchor: state.doc.length } }).state
-    }
+    const initial = EditorState.create({ doc: body, extensions })
+    const state = initial.update({ selection: { anchor: initial.doc.length } }).state
     const hadFocus = view?.hasFocus
     // setState leaves Android's EditContext on the previous document and selection.
     view?.destroy()
     view = new EditorView({ parent: document.querySelector('#editor'), state })
     if (hadFocus) view.focus()
-    if (opening) {
-        view.dispatch({ scrollIntoView: true })
-    }
+    view.dispatch({ scrollIntoView: true })
 }
 
 window.NoteEditor = {
@@ -86,7 +85,7 @@ window.NoteEditor = {
         let body = editedBody ?? storedBody
         let usedSavedBody = false
         if (displayedSession !== session) {
-            show(body, dark, true)
+            openDocument(body, dark)
             baseline = storedBody
         } else {
             const current = bodyOf(view.state)
@@ -100,7 +99,11 @@ window.NoteEditor = {
                 body = current
                 usedSavedBody = true
             }
-            if (current !== body) show(body, dark)
+            if (current !== body) {
+                const transaction = syncEditorBody(view.state, body)
+                lineEnding = body.includes('\r\n') ? '\r\n' : '\n'
+                if (transaction.docChanged) view.dispatch(transaction)
+            }
             baseline = body
         }
         displayedId = id
