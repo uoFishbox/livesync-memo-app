@@ -209,6 +209,13 @@ internal fun CodeMirrorEditor(
                     colors = colors,
                     onClick = { editor?.changeIndent(document, increase = false) },
                 )
+                EditorCommand(
+                    icon = R.drawable.ic_vault_editor_at_sign,
+                    label = R.string.vault_editor_insert_time,
+                    enabled = ready,
+                    colors = colors,
+                    onClick = { editor?.insertTimeTrigger(document) },
+                )
             }
         }
     }
@@ -500,6 +507,9 @@ internal class NoteEditorWebView(
 
     fun changeIndent(document: EditorDocument?, increase: Boolean) =
         runEditCommand(document) { session -> "NoteEditor.changeIndent($session,$increase)" }
+
+    fun insertTimeTrigger(document: EditorDocument?) =
+        runEditCommand(document) { session -> "NoteEditor.insertTimeTrigger($session)" }
 
     private fun runEditCommand(document: EditorDocument?, script: (Int) -> String) {
         val snapshot = displayed ?: return

@@ -30,6 +30,10 @@
       --editor-foreground: #1a1a1a;
       --editor-muted: #555555;
       --editor-code-accent: #333333;
+      --time-menu-surface: #f5f5f5;
+      --time-menu-outline: #c9c9c9;
+      --time-menu-selection: #dedede;
+      --time-menu-pressed: #c9c9c9;
       --font-editor: system-ui, sans-serif;
     }
     :root.dark {
@@ -38,6 +42,45 @@
       --editor-foreground: #f0f0f0;
       --editor-muted: #bdbdbd;
       --editor-code-accent: #dddddd;
+      --time-menu-surface: #2b2b2b;
+      --time-menu-outline: #505050;
+      --time-menu-selection: #424242;
+      --time-menu-pressed: #595959;
+    }
+    .cm-rich-editor .cm-tooltip.cm-time-completion {
+      box-sizing: border-box;
+      overflow: hidden;
+      background: var(--time-menu-surface);
+      color: var(--editor-foreground);
+      border: 1px solid var(--time-menu-outline);
+      border-radius: 14px;
+      box-shadow: 0 4px 16px rgb(0 0 0 / 22%);
+    }
+    .cm-rich-editor .cm-tooltip.cm-time-completion > ul {
+      box-sizing: border-box;
+      width: min(144px, 90vw);
+      min-width: 0;
+      max-height: 216px;
+      padding: 4px;
+      font-family: var(--font-editor);
+      font-size: 16px;
+      font-variant-numeric: tabular-nums;
+    }
+    .cm-rich-editor .cm-tooltip.cm-time-completion > ul > li {
+      display: flex;
+      align-items: center;
+      min-height: 48px;
+      padding: 0 12px;
+      border-radius: 10px;
+      -webkit-tap-highlight-color: transparent;
+    }
+    .cm-rich-editor .cm-tooltip.cm-time-completion > ul > li[aria-selected="true"] {
+      background: var(--time-menu-selection);
+      color: var(--editor-foreground);
+      font-weight: 600;
+    }
+    .cm-rich-editor .cm-tooltip.cm-time-completion > ul > li:active {
+      background: var(--time-menu-pressed);
     }
     .cm-rich-editor .cm-image-embed > img {
       display: block;

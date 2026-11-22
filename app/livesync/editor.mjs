@@ -5,6 +5,7 @@ import { minimalSetup } from 'codemirror'
 import { indentListItem, outdentListItem, wysiwyg } from '@type32/codemirror-rich-obsidian-editor'
 import { listEditing, toggleListItem } from './editor-list.mjs'
 import { normalizeEditorBody, resolveEditorSync, syncEditorBody } from './editor-sync.mjs'
+import { timeCompletion } from './editor-time.mjs'
 import 'katex/dist/katex.min.css'
 import '@type32/codemirror-rich-obsidian-editor/editor.css'
 
@@ -46,6 +47,7 @@ function createExtensions(dark) {
         editing.of([]),
         wysiwyg(),
         listEditing,
+        timeCompletion,
         taskHighlight,
         EditorState.tabSize.of(tabSize),
         indentUnit.of(' '.repeat(tabSize)),
@@ -149,6 +151,15 @@ window.NoteEditor = {
         const command = increase ? indentListItem : outdentListItem
         command(view)
         view.focus()
+    },
+    insertTimeTrigger(session) {
+        if (displayedSession !== session || paused || view.state.readOnly) return
+        view.focus()
+        view.dispatch({
+            ...view.state.replaceSelection('@'),
+            userEvent: 'input.type',
+            scrollIntoView: true,
+        })
     },
     sync(id, session, storedBody, editedBody, savedBody, dark) {
         let body = editedBody ?? storedBody
