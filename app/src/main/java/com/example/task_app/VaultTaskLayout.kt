@@ -479,7 +479,7 @@ private fun TaskNoteHeading(path: String) {
 }
 
 @Composable
-private fun VaultTaskRow(
+internal fun VaultTaskRow(
     task: NoteTask,
     scheduledTime: String?,
     onComplete: () -> Unit,

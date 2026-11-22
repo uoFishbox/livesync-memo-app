@@ -43,6 +43,8 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalFocusManager
+import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.SpanStyle
@@ -84,12 +86,42 @@ internal fun VaultOverview(
     val path = editedPath ?: selectedPath ?: notes.firstOrNull()?.path
     var afterDiscard by remember { mutableStateOf<(() -> Unit)?>(null) }
     var editorReset by remember { mutableIntStateOf(0) }
+    var timelineVisible by rememberSaveable { mutableStateOf(false) }
+    var openingTimeline by remember { mutableStateOf(false) }
+    val focusManager = LocalFocusManager.current
+    val keyboard = LocalSoftwareKeyboardController.current
 
     fun leaveNote(action: () -> Unit) {
         onLeave(action) { afterDiscard = action }
     }
 
-    BackHandler(enabled = editedPath != null || busy) { leaveNote(onExit) }
+    fun setTimelineVisible(visible: Boolean) {
+        if (busy || openingTimeline || visible == timelineVisible) return
+        if (!visible) {
+            timelineVisible = false
+            return
+        }
+        val open = {
+            focusManager.clearFocus(force = true)
+            keyboard?.hide()
+            timelineVisible = true
+        }
+        openingTimeline = true
+        onLeave(
+            {
+                openingTimeline = false
+                open()
+            },
+            {
+                openingTimeline = false
+                afterDiscard = open
+            },
+        )
+    }
+
+    BackHandler(enabled = timelineVisible || editedPath != null || busy) {
+        if (timelineVisible) setTimelineVisible(false) else leaveNote(onExit)
+    }
 
     VaultTaskLayout(
         error = error,
@@ -100,42 +132,37 @@ internal fun VaultOverview(
         onCompleteTask = onCompleteTask,
         onOpenNote = { notePath, closeTasks ->
             if (notePath == path) {
+                timelineVisible = false
                 closeTasks()
             } else {
                 leaveNote {
                     notePath.dailyNoteDate()?.let { selectedDay = it.toEpochDay() }
                     selectedPath = notePath
+                    timelineVisible = false
                     closeTasks()
                 }
             }
         },
     ) { modifier, openTasks ->
         Column(modifier) {
-            BoxWithConstraints(Modifier.weight(1f).fillMaxWidth()) {
-                // Keep the calendar anchored at the bottom of the screen, so it does not jump when the
-                // selected date has no note: the editor area keeps its space even while it is empty.
-                val minimumEditorHeight = minOf(160.dp, maxHeight / 2)
-                val calendarAreaMaxHeight = maxHeight - minimumEditorHeight
-                Column(Modifier.fillMaxSize()) {
-                    Box(
-                        Modifier.weight(1f).fillMaxWidth()
-                            // Only account for the keyboard where it overlaps the editor.
-                            .recalculateWindowInsets()
-                            .imePadding(),
-                    ) {
-                        editor(path, editorReset)
-                    }
-                    LazyColumn(
-                        modifier = Modifier.fillMaxWidth()
-                            .padding(top = 12.dp)
-                            .heightIn(max = calendarAreaMaxHeight),
-                        verticalArrangement = Arrangement.spacedBy(12.dp),
-                    ) {
-                        // Stay empty while notes load instead of showing a placeholder that may be wrong.
-                        // These actions sit above the calendar so that the calendar keeps its place above
-                        // the bottom bar, whether the selected date has a note or not.
-                        if (path == null && !loadingNotes) {
-                            item("empty-date") {
+            VaultCalendarTimelineLayout(
+                modifier = Modifier.weight(1f).fillMaxWidth(),
+                timelineVisible = timelineVisible,
+                enabled = !busy && !openingTimeline,
+                waitingForSave = openingTimeline,
+                onTimelineVisibilityChange = ::setTimelineVisible,
+                editor = {
+                    BoxWithConstraints(Modifier.fillMaxSize()) {
+                        val noteListMaxHeight = minOf(160.dp, maxHeight / 2)
+                        Column(Modifier.fillMaxSize()) {
+                            Box(
+                                Modifier.weight(1f).fillMaxWidth()
+                                    .recalculateWindowInsets()
+                                    .imePadding(),
+                            ) {
+                                editor(path, editorReset)
+                            }
+                            if (path == null && !loadingNotes) {
                                 Column(Modifier.padding(horizontal = 16.dp)) {
                                     Text(
                                         stringResource(R.string.vault_calendar_empty_date),
@@ -146,35 +173,58 @@ internal fun VaultOverview(
                                     }
                                 }
                             }
-                        }
-                        item("calendar") {
-                            VaultCalendar(
-                                noteDates = overview?.dates?.keys.orEmpty(),
-                                selectedDate = selectedDate,
-                                today = today,
-                                busy = busy,
-                                onSelect = { date ->
-                                    if (date != selectedDate || (path != null && notes.none { it.path == path })) {
-                                        leaveNote {
-                                            selectedDay = date.toEpochDay()
-                                            selectedPath = null
+                            if (notes.size > 1) {
+                                LazyColumn(
+                                    modifier = Modifier.fillMaxWidth().heightIn(max = noteListMaxHeight)
+                                        .padding(horizontal = 16.dp),
+                                ) {
+                                    items(notes, key = { it.path }) { note ->
+                                        NoteRow(note, selected = note.path == path, enabled = !busy) {
+                                            if (note.path != path) leaveNote { selectedPath = note.path }
                                         }
-                                    }
-                                },
-                            )
-                        }
-                        if (notes.size > 1) {
-                            items(notes, key = { it.path }) { note ->
-                                Box(Modifier.padding(horizontal = 16.dp)) {
-                                    NoteRow(note, selected = note.path == path, enabled = !busy) {
-                                        if (note.path != path) leaveNote { selectedPath = note.path }
                                     }
                                 }
                             }
                         }
                     }
-                }
-            }
+                },
+                calendar = { timelineGesture ->
+                    VaultCalendar(
+                        noteDates = overview?.dates?.keys.orEmpty(),
+                        selectedDate = selectedDate,
+                        today = today,
+                        busy = busy || openingTimeline,
+                        timelineVisible = timelineVisible,
+                        modifier = timelineGesture,
+                        onToggleTimeline = { setTimelineVisible(!timelineVisible) },
+                        onSelect = { date ->
+                            if (date != selectedDate || (path != null && notes.none { it.path == path })) {
+                                leaveNote {
+                                    selectedDay = date.toEpochDay()
+                                    selectedPath = null
+                                }
+                            }
+                        },
+                    )
+                },
+                timeline = {
+                    VaultDayTimeline(
+                        date = selectedDate,
+                        notes = notes,
+                        tasks = overview?.tasks.orEmpty(),
+                        loading = loadingNotes,
+                        busy = busy,
+                        editedPath = editedPath,
+                        onCompleteTask = onCompleteTask,
+                        onOpenNote = { notePath ->
+                            leaveNote {
+                                selectedPath = notePath
+                                timelineVisible = false
+                            }
+                        },
+                    )
+                },
+            )
             // Keep the bottom bar slim: 40dp touch targets instead of the default 48dp.
             CompositionLocalProvider(LocalMinimumInteractiveComponentSize provides 40.dp) {
                 Row(

@@ -3,24 +3,45 @@ package com.example.task_app
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.wrapContentHeight
+import androidx.compose.foundation.lazy.grid.GridCells
+import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
+import androidx.compose.foundation.lazy.grid.rememberLazyGridState
 import androidx.compose.foundation.pager.HorizontalPager
 import androidx.compose.foundation.pager.PagerState
 import androidx.compose.foundation.pager.rememberPagerState
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.selection.selectable
+import androidx.compose.foundation.selection.selectableGroup
+import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.Button
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.draw.rotate
 import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.layout.Layout
@@ -34,6 +55,7 @@ import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.unit.constrainHeight
@@ -48,7 +70,8 @@ import kotlin.math.roundToInt
 import kotlin.math.sign
 import kotlinx.coroutines.launch
 
-private const val CalendarMonthCount = 9999 * 12
+private const val CalendarMaxYear = 9999
+private const val CalendarMonthCount = CalendarMaxYear * 12
 private const val DaysPerWeek = 7
 private const val NoteContainerFraction = 0.45f
 private val calendarWeekdayLabels = (listOf(DayOfWeek.SUNDAY) + DayOfWeek.entries.take(6))
@@ -60,16 +83,19 @@ internal fun VaultCalendar(
     selectedDate: LocalDate,
     today: LocalDate,
     busy: Boolean,
+    timelineVisible: Boolean,
+    modifier: Modifier,
+    onToggleTimeline: () -> Unit,
     onSelect: (LocalDate) -> Unit,
 ) {
     val pagerState = rememberPagerState(
-        initialPage = (selectedDate.year - 1) * 12 + selectedDate.monthValue - 1,
+        initialPage = calendarPageFor(selectedDate.year, selectedDate.monthValue),
     ) { CalendarMonthCount }
-    Column {
-        CalendarMonthHeader(pagerState, busy)
+    Column(modifier) {
+        CalendarMonthHeader(pagerState, busy, timelineVisible, onToggleTimeline)
         HorizontalPager(
             state = pagerState,
-            modifier = Modifier.fillMaxWidth(),
+            modifier = Modifier.fillMaxWidth().verticalScroll(rememberScrollState()),
             userScrollEnabled = !busy,
         ) { monthPage ->
             CalendarMonth(
@@ -88,11 +114,17 @@ internal fun VaultCalendar(
 }
 
 @Composable
-private fun CalendarMonthHeader(pagerState: PagerState, busy: Boolean) {
+private fun CalendarMonthHeader(
+    pagerState: PagerState,
+    busy: Boolean,
+    timelineVisible: Boolean,
+    onToggleTimeline: () -> Unit,
+) {
     val coroutineScope = rememberCoroutineScope()
     val page = pagerState.currentPage
     val month = calendarMonthAt(page)
     val canNavigate = !busy && !pagerState.isScrollInProgress
+    var showMonthPicker by rememberSaveable { mutableStateOf(false) }
 
     Row(
         modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp),
@@ -108,12 +140,43 @@ private fun CalendarMonthHeader(pagerState: PagerState, busy: Boolean) {
                 modifier = Modifier.rotate(180f),
             )
         }
-        Text(
-            text = stringResource(R.string.vault_calendar_month, month.year, month.monthValue),
-            modifier = Modifier.weight(1f).semantics { heading() },
-            style = MaterialTheme.typography.titleMedium,
-            textAlign = TextAlign.Center,
-        )
+        Row(
+            modifier = Modifier.weight(1f),
+            horizontalArrangement = Arrangement.Center,
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Box(
+                modifier = Modifier
+                    .weight(1f, fill = false)
+                    .heightIn(min = 48.dp)
+                    .clip(MaterialTheme.shapes.small)
+                    .clickable(
+                        enabled = canNavigate,
+                        onClickLabel = stringResource(R.string.vault_calendar_choose_month),
+                        role = Role.Button,
+                        onClick = { showMonthPicker = true },
+                    )
+                    .padding(horizontal = 8.dp)
+                    .semantics { heading() },
+                contentAlignment = Alignment.Center,
+            ) {
+                Text(
+                    stringResource(R.string.vault_calendar_month, month.year, month.monthValue),
+                    style = MaterialTheme.typography.titleMedium,
+                    textAlign = TextAlign.Center,
+                )
+            }
+            IconButton(onClick = onToggleTimeline, enabled = !busy) {
+                Icon(
+                    painterResource(R.drawable.ic_vault_chevron),
+                    contentDescription = stringResource(
+                        if (timelineVisible) R.string.vault_timeline_hide else R.string.vault_timeline_show,
+                    ),
+                    modifier = Modifier.size(16.dp).rotate(if (timelineVisible) 90f else -90f),
+                    tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+            }
+        }
         IconButton(
             onClick = { coroutineScope.launch { pagerState.animateScrollToPage(page + 1) } },
             enabled = canNavigate && page < pagerState.pageCount - 1,
@@ -124,7 +187,164 @@ private fun CalendarMonthHeader(pagerState: PagerState, busy: Boolean) {
             )
         }
     }
+
+    if (showMonthPicker) {
+        CalendarMonthPicker(
+            initialMonth = month,
+            canNavigate = canNavigate,
+            onDismiss = { showMonthPicker = false },
+            onConfirm = { year, monthValue ->
+                showMonthPicker = false
+                coroutineScope.launch { pagerState.scrollToPage(calendarPageFor(year, monthValue)) }
+            },
+        )
+    }
 }
+
+@Composable
+private fun CalendarMonthPicker(
+    initialMonth: YearMonth,
+    canNavigate: Boolean,
+    onDismiss: () -> Unit,
+    onConfirm: (Int, Int) -> Unit,
+) {
+    var yearInput by rememberSaveable { mutableStateOf(initialMonth.year.toString()) }
+    var month by rememberSaveable { mutableIntStateOf(initialMonth.monthValue) }
+    var showYearList by rememberSaveable { mutableStateOf(false) }
+    val year = yearInput.toIntOrNull()?.takeIf { it in 1..CalendarMaxYear }
+    val dismiss: () -> Unit = {
+        if (showYearList) showYearList = false else onDismiss()
+    }
+
+    AlertDialog(
+        onDismissRequest = dismiss,
+        title = {
+            Text(
+                stringResource(
+                    if (showYearList) R.string.vault_calendar_choose_year else R.string.vault_calendar_choose_month,
+                ),
+            )
+        },
+        text = {
+            if (showYearList) {
+                CalendarYearGrid(year ?: initialMonth.year) { selectedYear ->
+                    yearInput = selectedYear.toString()
+                    showYearList = false
+                }
+            } else {
+                Column(
+                    modifier = Modifier.verticalScroll(rememberScrollState()),
+                    verticalArrangement = Arrangement.spacedBy(12.dp),
+                ) {
+                    OutlinedTextField(
+                        value = yearInput,
+                        onValueChange = { input ->
+                            if (input.length <= 4 && input.all { it.isDigit() }) yearInput = input
+                        },
+                        modifier = Modifier.fillMaxWidth(),
+                        label = { Text(stringResource(R.string.vault_calendar_year)) },
+                        trailingIcon = {
+                            IconButton(onClick = { showYearList = true }) {
+                                Icon(
+                                    painterResource(R.drawable.ic_vault_chevron),
+                                    contentDescription = stringResource(R.string.vault_calendar_choose_year),
+                                    modifier = Modifier.rotate(90f),
+                                )
+                            }
+                        },
+                        isError = yearInput.isNotEmpty() && year == null,
+                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+                        singleLine = true,
+                    )
+                    Column(
+                        modifier = Modifier.selectableGroup(),
+                        verticalArrangement = Arrangement.spacedBy(4.dp),
+                    ) {
+                        for (firstMonth in 1..12 step 3) {
+                            Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                                for (monthValue in firstMonth until firstMonth + 3) {
+                                    CalendarPickerOption(
+                                        label = stringResource(R.string.vault_calendar_month_number, monthValue),
+                                        selected = month == monthValue,
+                                        onSelect = { month = monthValue },
+                                        modifier = Modifier.weight(1f),
+                                    )
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        },
+        confirmButton = {
+            if (!showYearList) {
+                Button(
+                    enabled = canNavigate && year != null,
+                    onClick = { year?.let { onConfirm(it, month) } },
+                ) {
+                    Text(stringResource(R.string.vault_calendar_go_to_month))
+                }
+            }
+        },
+        dismissButton = {
+            TextButton(onClick = dismiss) {
+                Text(stringResource(if (showYearList) R.string.vault_back else R.string.vault_cancel))
+            }
+        },
+    )
+}
+
+@Composable
+private fun CalendarYearGrid(selectedYear: Int, onSelect: (Int) -> Unit) {
+    val columns = 3
+    val selectedRow = (selectedYear - 1) / columns
+    val firstVisibleRow = (selectedRow - 2).coerceAtLeast(0)
+
+    LazyVerticalGrid(
+        columns = GridCells.Fixed(columns),
+        modifier = Modifier.fillMaxWidth().heightIn(max = 256.dp).clipToBounds().selectableGroup(),
+        state = rememberLazyGridState(initialFirstVisibleItemIndex = firstVisibleRow * columns),
+        horizontalArrangement = Arrangement.spacedBy(4.dp),
+        verticalArrangement = Arrangement.spacedBy(4.dp),
+    ) {
+        items(CalendarMaxYear) { index ->
+            val year = index + 1
+            CalendarPickerOption(
+                label = stringResource(R.string.vault_calendar_year_number, year),
+                selected = year == selectedYear,
+                onSelect = { onSelect(year) },
+            )
+        }
+    }
+}
+
+@Composable
+private fun CalendarPickerOption(
+    label: String,
+    selected: Boolean,
+    onSelect: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    val colors = MaterialTheme.colorScheme
+    val selectionBackground = if (selected) Modifier.background(colors.primary) else Modifier
+    Box(
+        modifier = modifier.heightIn(min = 48.dp)
+            .clip(MaterialTheme.shapes.medium)
+            .then(selectionBackground)
+            .selectable(selected = selected, role = Role.RadioButton, onClick = onSelect)
+            .padding(horizontal = 4.dp, vertical = 4.dp),
+        contentAlignment = Alignment.Center,
+    ) {
+        Text(
+            text = label,
+            color = if (selected) colors.onPrimary else colors.onSurface,
+            style = MaterialTheme.typography.labelLarge,
+            textAlign = TextAlign.Center,
+        )
+    }
+}
+
+private fun calendarPageFor(year: Int, month: Int): Int = (year - 1) * 12 + month - 1
 
 private fun calendarMonthAt(page: Int): YearMonth =
     YearMonth.of(page / 12 + 1, page % 12 + 1)
