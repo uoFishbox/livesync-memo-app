@@ -93,6 +93,7 @@ internal fun VaultOverview(
     VaultTaskLayout(
         error = error,
         tasks = overview?.tasks,
+        today = today,
         busy = busy,
         editedPath = editedPath,
         onCompleteTask = onCompleteTask,

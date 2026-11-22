@@ -140,7 +140,7 @@ internal class CouchHttp {
 }
 
 internal class VaultClient(private val context: Context) {
-    private val http = CouchHttp()
+    private val http by lazy { CouchHttp() }
     private val lock = Mutex()
     private var runtime: LiveSyncRuntime? = null
     private var active: VaultConnection? = null

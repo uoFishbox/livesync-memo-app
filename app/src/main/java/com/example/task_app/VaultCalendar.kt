@@ -3,13 +3,12 @@ package com.example.task_app
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.wrapContentHeight
 import androidx.compose.foundation.pager.HorizontalPager
 import androidx.compose.foundation.pager.PagerState
 import androidx.compose.foundation.pager.rememberPagerState
@@ -24,6 +23,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.rotate
 import androidx.compose.ui.graphics.lerp
+import androidx.compose.ui.layout.Layout
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
@@ -35,15 +35,21 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.unit.Constraints
+import androidx.compose.ui.unit.constrainHeight
 import androidx.compose.ui.unit.dp
 import java.time.DayOfWeek
 import java.time.LocalDate
 import java.time.YearMonth
 import java.time.format.TextStyle
 import java.util.Locale
+import kotlin.math.abs
+import kotlin.math.roundToInt
+import kotlin.math.sign
 import kotlinx.coroutines.launch
 
 private const val CalendarMonthCount = 9999 * 12
+private const val DaysPerWeek = 7
 private const val NoteContainerFraction = 0.45f
 private val calendarWeekdayLabels = (listOf(DayOfWeek.SUNDAY) + DayOfWeek.entries.take(6))
     .map { it.getDisplayName(TextStyle.SHORT, Locale.JAPANESE) }
@@ -132,49 +138,87 @@ private fun CalendarMonth(
     daysEnabled: Boolean,
     onSelect: (LocalDate) -> Unit,
 ) {
-    val firstDayOffset = month.atDay(1).dayOfWeek.value % 7
-    val monthLength = month.lengthOfMonth()
-    val weekCount = (firstDayOffset + monthLength + 6) / 7
-    val colors = MaterialTheme.colorScheme
+    val firstDayOffset = month.atDay(1).dayOfWeek.value % DaysPerWeek
+    val weekdayColor = MaterialTheme.colorScheme.onSurfaceVariant
+    val weekdayStyle = MaterialTheme.typography.labelMedium
 
-    Column(
+    Layout(
         modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp),
-        verticalArrangement = Arrangement.spacedBy(4.dp),
-    ) {
-        Row(
-            modifier = Modifier.fillMaxWidth().padding(vertical = 8.dp),
-            horizontalArrangement = Arrangement.spacedBy(4.dp),
-        ) {
+        content = {
             for (label in calendarWeekdayLabels) {
                 Text(
                     text = label,
-                    modifier = Modifier.weight(1f),
-                    style = MaterialTheme.typography.labelMedium,
-                    color = colors.onSurfaceVariant,
+                    modifier = Modifier.padding(vertical = 8.dp),
+                    style = weekdayStyle,
+                    color = weekdayColor,
                     textAlign = TextAlign.Center,
                 )
             }
+            for (day in 1..month.lengthOfMonth()) {
+                val date = month.atDay(day)
+                CalendarDay(
+                    date = date,
+                    today = date == today,
+                    hasNote = date in noteDates,
+                    isSelected = date == selectedDate,
+                    enabled = daysEnabled,
+                    onClick = { onSelect(date) },
+                )
+            }
+        },
+    ) { measurables, constraints ->
+        val width = constraints.maxWidth
+        val rowSpacing = 4.dp.roundToPx()
+        val columnSpacing = minOf(rowSpacing, width / (DaysPerWeek - 1))
+        val cellsWidth = width - columnSpacing * (DaysPerWeek - 1)
+        val columnWidth = (cellsWidth.toFloat() / DaysPerWeek).roundToInt()
+        val remainder = cellsWidth - columnWidth * DaysPerWeek
+        val columnWidths = IntArray(DaysPerWeek)
+        val columnOffsets = IntArray(DaysPerWeek)
+        for (column in 0 until DaysPerWeek) {
+            // Distribute rounding pixels as equal-weight Row children do.
+            columnWidths[column] = columnWidth + if (column < abs(remainder)) remainder.sign else 0
+            if (column > 0) {
+                columnOffsets[column] =
+                    columnOffsets[column - 1] + columnWidths[column - 1] + columnSpacing
+            }
         }
-        repeat(weekCount) { week ->
-            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-                repeat(7) { weekday ->
-                    val day = week * 7 + weekday - firstDayOffset + 1
-                    val cell = Modifier.weight(1f)
-                    if (day in 1..monthLength) {
-                        val date = month.atDay(day)
-                        CalendarDay(
-                            date = date,
-                            today = date == today,
-                            hasNote = date in noteDates,
-                            isSelected = date == selectedDate,
-                            enabled = daysEnabled,
-                            modifier = cell,
-                            onClick = { onSelect(date) },
-                        )
-                    } else {
-                        Box(cell)
-                    }
+
+        // The weekday header occupies the first row. The first date can start later in its week.
+        fun slotFor(index: Int) = if (index < DaysPerWeek) index else index + firstDayOffset
+
+        val rowOffsets = IntArray(slotFor(measurables.lastIndex) / DaysPerWeek + 1)
+        var currentRow = 0
+        var rowHeight = 0
+        var remainingHeight = constraints.maxHeight
+        val placeables = measurables.mapIndexed { index, measurable ->
+            val slot = slotFor(index)
+            val row = slot / DaysPerWeek
+            if (row != currentRow) {
+                rowOffsets[row] = (rowOffsets[currentRow] + rowHeight + rowSpacing)
+                    .coerceAtMost(constraints.maxHeight)
+                if (constraints.hasBoundedHeight) {
+                    remainingHeight = constraints.maxHeight - rowOffsets[row]
                 }
+                currentRow = row
+                rowHeight = 0
+            }
+            val cellWidth = columnWidths[slot % DaysPerWeek]
+            val placeable = measurable.measure(
+                Constraints(
+                    minWidth = cellWidth,
+                    maxWidth = cellWidth,
+                    maxHeight = remainingHeight,
+                ),
+            )
+            rowHeight = maxOf(rowHeight, placeable.height)
+            placeable
+        }
+        val height = constraints.constrainHeight(rowOffsets[currentRow] + rowHeight)
+        layout(width, height) {
+            placeables.forEachIndexed { index, placeable ->
+                val slot = slotFor(index)
+                placeable.placeRelative(columnOffsets[slot % DaysPerWeek], rowOffsets[slot / DaysPerWeek])
             }
         }
     }
@@ -187,7 +231,6 @@ private fun CalendarDay(
     hasNote: Boolean,
     isSelected: Boolean,
     enabled: Boolean,
-    modifier: Modifier,
     onClick: () -> Unit,
 ) {
     val colors = MaterialTheme.colorScheme
@@ -204,27 +247,25 @@ private fun CalendarDay(
         else -> colors.surface
     }
     val contentColor = if (isSelected) colors.onPrimary else colors.onSurfaceVariant
-    Box(
-        modifier = modifier
+    Text(
+        text = date.dayOfMonth.toString(),
+        modifier = Modifier
             .heightIn(min = 48.dp)
             .clip(shape)
             .background(containerColor)
             .then(todayBorder)
             .clickable(enabled = enabled, role = Role.Button, onClick = onClick)
-            .semantics {
+            .clearAndSetSemantics {
+                contentDescription = dateLabel
                 selected = isSelected
                 if (todayLabel != null) stateDescription = todayLabel
-            },
-        contentAlignment = Alignment.Center,
-    ) {
-        Text(
-            text = date.dayOfMonth.toString(),
-            modifier = Modifier.clearAndSetSemantics { contentDescription = dateLabel },
-            color = contentColor,
-            style = MaterialTheme.typography.bodyLarge,
-            fontWeight = if (hasNote || today || isSelected) FontWeight.SemiBold else FontWeight.Normal,
-        )
-    }
+            }
+            .wrapContentHeight(Alignment.CenterVertically),
+        color = contentColor,
+        style = MaterialTheme.typography.bodyLarge,
+        fontWeight = if (hasNote || today || isSelected) FontWeight.SemiBold else FontWeight.Normal,
+        textAlign = TextAlign.Center,
+    )
 }
 
 @Composable
