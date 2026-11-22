@@ -36,6 +36,7 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
@@ -114,26 +115,46 @@ internal fun VaultCalendar(
         LaunchedEffect(selectedDate, active) {
             if (active) stripState.animateScrollToItem(selectedIndex) else stripState.scrollToItem(selectedIndex)
         }
-        LazyRow(
-            state = stripState,
-            modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp),
-            userScrollEnabled = interactive,
-        ) {
-            // Three empty slots at either end allow even the first and last dates to be centered.
-            items((lastCalendarDay - firstCalendarDay).toInt() + DaysPerWeek) { index ->
-                val epochDay = firstCalendarDay + index - DaysPerWeek / 2
-                Box(Modifier.fillParentMaxWidth(1f / DaysPerWeek)) {
-                    if (epochDay in firstCalendarDay..lastCalendarDay) {
-                        val date = LocalDate.ofEpochDay(epochDay)
-                        CalendarDay(
-                            date = date,
-                            today = date == today,
-                            hasTasks = date in taskDates,
-                            isSelected = date == selectedDate,
-                            enabled = interactive,
-                            showWeekday = true,
-                            onClick = { onSelect(date) },
-                        )
+        val visibleMonth by remember(stripState, selectedDate) {
+            derivedStateOf {
+                val layout = stripState.layoutInfo
+                val center = (layout.viewportStartOffset + layout.viewportEndOffset) / 2
+                val centerItem = layout.visibleItemsInfo.firstOrNull { item ->
+                    center >= item.offset && center < item.offset + item.size
+                }
+                val centerDay = centerItem?.let { firstCalendarDay + it.index - DaysPerWeek / 2 }
+                    ?: selectedDate.toEpochDay()
+                YearMonth.from(LocalDate.ofEpochDay(centerDay.coerceIn(firstCalendarDay, lastCalendarDay)))
+            }
+        }
+        Column(Modifier.fillMaxWidth().padding(horizontal = 12.dp)) {
+            Text(
+                text = stringResource(R.string.vault_calendar_month, visibleMonth.year, visibleMonth.monthValue),
+                modifier = Modifier.padding(bottom = 2.dp).semantics { heading() },
+                style = MaterialTheme.typography.labelMedium,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+            LazyRow(
+                state = stripState,
+                modifier = Modifier.fillMaxWidth(),
+                userScrollEnabled = interactive,
+            ) {
+                // Three empty slots at either end allow even the first and last dates to be centered.
+                items((lastCalendarDay - firstCalendarDay).toInt() + DaysPerWeek) { index ->
+                    val epochDay = firstCalendarDay + index - DaysPerWeek / 2
+                    Box(Modifier.fillParentMaxWidth(1f / DaysPerWeek)) {
+                        if (epochDay in firstCalendarDay..lastCalendarDay) {
+                            val date = LocalDate.ofEpochDay(epochDay)
+                            CalendarDay(
+                                date = date,
+                                today = date == today,
+                                hasTasks = date in taskDates,
+                                isSelected = date == selectedDate,
+                                enabled = interactive,
+                                showWeekday = true,
+                                onClick = { onSelect(date) },
+                            )
+                        }
                     }
                 }
             }
