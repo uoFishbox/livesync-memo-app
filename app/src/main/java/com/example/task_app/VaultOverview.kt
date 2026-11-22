@@ -41,6 +41,7 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
@@ -177,14 +178,15 @@ internal fun VaultOverview(
             // Keep the bottom bar slim: 40dp touch targets instead of the default 48dp.
             CompositionLocalProvider(LocalMinimumInteractiveComponentSize provides 40.dp) {
                 Row(
-                    modifier = Modifier.fillMaxWidth().padding(start = 12.dp, end = 4.dp),
+                    modifier = Modifier.fillMaxWidth()
+                        .padding(start = 12.dp, end = 4.dp, top = 12.dp, bottom = 4.dp),
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
                     IconButton(onClick = openTasks, modifier = Modifier.size(40.dp)) {
                         Icon(
                             painterResource(R.drawable.ic_vault_tasks),
                             contentDescription = stringResource(R.string.vault_tasks),
-                            modifier = Modifier.size(20.dp),
+                            modifier = Modifier.size(24.dp),
                         )
                     }
                     SyncSummary(
@@ -198,7 +200,7 @@ internal fun VaultOverview(
                         Icon(
                             painterResource(R.drawable.ic_vault_settings),
                             contentDescription = stringResource(R.string.vault_sync_settings),
-                            modifier = Modifier.size(20.dp),
+                            modifier = Modifier.size(24.dp),
                         )
                     }
                 }
@@ -265,16 +267,16 @@ private fun SyncSummary(
         else -> stringResource(R.string.vault_upload_clear)
     }
 
+    // No container or chevron: the summary sits directly on the bottom bar background.
     Surface(
         onClick = { showDetails = true },
         modifier = modifier,
-        color = colors.surfaceContainer,
+        color = Color.Transparent,
         contentColor = colors.onSurfaceVariant,
         shape = MaterialTheme.shapes.medium,
     ) {
         Row(
-            modifier = Modifier.heightIn(min = 32.dp).padding(horizontal = 12.dp, vertical = 4.dp),
-            horizontalArrangement = Arrangement.spacedBy(8.dp),
+            modifier = Modifier.heightIn(min = 32.dp).padding(start = 8.dp, top = 4.dp, end = 4.dp, bottom = 4.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
             Text(
@@ -287,11 +289,6 @@ private fun SyncSummary(
                 style = typography.labelSmall,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
-            )
-            Icon(
-                painterResource(R.drawable.ic_vault_chevron),
-                contentDescription = stringResource(R.string.vault_sync_details),
-                modifier = Modifier.size(18.dp),
             )
         }
     }
