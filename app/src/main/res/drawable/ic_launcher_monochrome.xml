@@ -1,0 +1,37 @@
+<?xml version="1.0" encoding="utf-8"?>
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="108dp"
+    android:height="108dp"
+    android:viewportWidth="108"
+    android:viewportHeight="108">
+    <!-- Themed-icon silhouette: same geometry, but fully opaque because the
+         system applies its own single-colour tint to the monochrome layer. -->
+    <group
+        android:pivotX="256"
+        android:pivotY="257"
+        android:scaleX="0.18"
+        android:scaleY="0.18"
+        android:translateX="-202"
+        android:translateY="-203">
+        <path
+            android:pathData="M134,196L156,218L196,174"
+            android:strokeColor="#FFFFFF"
+            android:strokeLineCap="round"
+            android:strokeLineJoin="round"
+            android:strokeWidth="28" />
+        <path
+            android:pathData="M252,196L378,196"
+            android:strokeColor="#FFFFFF"
+            android:strokeLineCap="round"
+            android:strokeWidth="28" />
+        <path
+            android:pathData="M134,312a28,28 0 1,0 56,0a28,28 0 1,0 -56,0"
+            android:strokeColor="#FFFFFF"
+            android:strokeWidth="28" />
+        <path
+            android:pathData="M252,312L346,312"
+            android:strokeColor="#FFFFFF"
+            android:strokeLineCap="round"
+            android:strokeWidth="28" />
+    </group>
+</vector>
