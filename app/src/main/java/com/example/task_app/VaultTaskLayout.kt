@@ -42,6 +42,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
@@ -54,6 +55,7 @@ import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.draw.drawWithCache
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
@@ -91,6 +93,7 @@ internal fun VaultTaskLayout(
     content: @Composable (Modifier, openTasks: () -> Unit) -> Unit,
 ) {
     val drawer = rememberDrawerState(DrawerValue.Closed)
+    var drawerWidthPx by remember { mutableIntStateOf(0) }
     val scope = rememberCoroutineScope()
     val closeTasks: () -> Unit = { scope.launch { drawer.close() } }
     LaunchedEffect(requestedTask, busy) {
@@ -101,9 +104,14 @@ internal fun VaultTaskLayout(
     }
     ModalNavigationDrawer(
         drawerState = drawer,
-        gesturesEnabled = drawer.isOpen,
+        // A drag can interrupt opening and change the target before the sheet is offscreen.
+        gesturesEnabled = drawer.isOpen || drawer.targetValue == DrawerValue.Open ||
+            drawer.currentOffset > -drawerWidthPx,
         drawerContent = {
-            ModalDrawerSheet(drawerContainerColor = MaterialTheme.colorScheme.surfaceContainerLow) {
+            ModalDrawerSheet(
+                modifier = Modifier.onSizeChanged { drawerWidthPx = it.width },
+                drawerContainerColor = MaterialTheme.colorScheme.surfaceContainerLow,
+            ) {
                 VaultTaskPanel(
                     error = error,
                     tasks = tasks,
