@@ -237,7 +237,13 @@ private fun CalendarDay(
     val shape = MaterialTheme.shapes.medium
     val todayLabel = if (today) stringResource(R.string.vault_calendar_today) else null
     val dateLabel = calendarDateLabel(date)
-    val todayBorder = if (today && !isSelected) Modifier.border(1.dp, colors.primary, shape) else Modifier
+    val todayBorder = when {
+        today && isSelected -> Modifier
+            .padding(3.dp)
+            .border(2.dp, colors.onPrimary, MaterialTheme.shapes.small)
+        today -> Modifier.border(2.dp, colors.primary, shape)
+        else -> Modifier
+    }
     // Notes are highlighted with a muted tint of primaryContainer so that the selected day and today
     // keep the visual emphasis, while days with notes stay noticeable at a glance.
     val noteContainerColor = lerp(colors.surface, colors.primaryContainer, NoteContainerFraction)
@@ -246,24 +252,28 @@ private fun CalendarDay(
         hasNote -> noteContainerColor
         else -> colors.surface
     }
-    val contentColor = if (isSelected) colors.onPrimary else colors.onSurfaceVariant
+    val contentColor = when {
+        isSelected -> colors.onPrimary
+        today -> colors.primary
+        else -> colors.onSurfaceVariant
+    }
     Text(
         text = date.dayOfMonth.toString(),
         modifier = Modifier
             .heightIn(min = 48.dp)
             .clip(shape)
             .background(containerColor)
-            .then(todayBorder)
             .clickable(enabled = enabled, role = Role.Button, onClick = onClick)
             .clearAndSetSemantics {
                 contentDescription = dateLabel
                 selected = isSelected
                 if (todayLabel != null) stateDescription = todayLabel
             }
+            .then(todayBorder)
             .wrapContentHeight(Alignment.CenterVertically),
         color = contentColor,
         style = MaterialTheme.typography.bodyLarge,
-        fontWeight = if (hasNote || today || isSelected) FontWeight.SemiBold else FontWeight.Normal,
+        fontWeight = if (today) FontWeight.ExtraBold else FontWeight.Normal,
         textAlign = TextAlign.Center,
     )
 }
