@@ -10,7 +10,6 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.wrapContentHeight
 import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
@@ -83,16 +82,14 @@ internal fun VaultCalendar(
     selectedDate: LocalDate,
     today: LocalDate,
     busy: Boolean,
-    timelineVisible: Boolean,
     modifier: Modifier,
-    onToggleTimeline: () -> Unit,
     onSelect: (LocalDate) -> Unit,
 ) {
     val pagerState = rememberPagerState(
         initialPage = calendarPageFor(selectedDate.year, selectedDate.monthValue),
     ) { CalendarMonthCount }
     Column(modifier) {
-        CalendarMonthHeader(pagerState, busy, timelineVisible, onToggleTimeline)
+        CalendarMonthHeader(pagerState, busy)
         HorizontalPager(
             state = pagerState,
             modifier = Modifier.fillMaxWidth().verticalScroll(rememberScrollState()),
@@ -117,8 +114,6 @@ internal fun VaultCalendar(
 private fun CalendarMonthHeader(
     pagerState: PagerState,
     busy: Boolean,
-    timelineVisible: Boolean,
-    onToggleTimeline: () -> Unit,
 ) {
     val coroutineScope = rememberCoroutineScope()
     val page = pagerState.currentPage
@@ -164,16 +159,6 @@ private fun CalendarMonthHeader(
                     stringResource(R.string.vault_calendar_month, month.year, month.monthValue),
                     style = MaterialTheme.typography.titleMedium,
                     textAlign = TextAlign.Center,
-                )
-            }
-            IconButton(onClick = onToggleTimeline, enabled = !busy) {
-                Icon(
-                    painterResource(R.drawable.ic_vault_chevron),
-                    contentDescription = stringResource(
-                        if (timelineVisible) R.string.vault_timeline_hide else R.string.vault_timeline_show,
-                    ),
-                    modifier = Modifier.size(16.dp).rotate(if (timelineVisible) 90f else -90f),
-                    tint = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
             }
         }

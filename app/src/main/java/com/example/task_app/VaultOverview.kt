@@ -194,9 +194,7 @@ internal fun VaultOverview(
                         selectedDate = selectedDate,
                         today = today,
                         busy = busy || openingTimeline,
-                        timelineVisible = timelineVisible,
                         modifier = timelineGesture,
-                        onToggleTimeline = { setTimelineVisible(!timelineVisible) },
                         onSelect = { date ->
                             if (date != selectedDate || (path != null && notes.none { it.path == path })) {
                                 leaveNote {

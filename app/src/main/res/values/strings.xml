@@ -12,8 +12,6 @@
     <string name="vault_calendar_previous_month">前の月</string>
     <string name="vault_calendar_next_month">次の月</string>
     <string name="vault_calendar_today">今日</string>
-    <string name="vault_timeline_show">選択日のタイムラインを表示</string>
-    <string name="vault_timeline_hide">エディタに戻る</string>
     <string name="vault_timeline_title">%1$sのタイムライン</string>
     <string name="vault_timeline_empty">この日の未完了タスクはありません</string>
     <string name="vault_calendar_create">ノートを作成</string>
