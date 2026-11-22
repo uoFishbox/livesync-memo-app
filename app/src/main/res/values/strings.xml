@@ -11,6 +11,7 @@
     <string name="vault_calendar_date">%1$d年%2$d月%3$d日</string>
     <string name="vault_calendar_previous_month">前の月</string>
     <string name="vault_calendar_next_month">次の月</string>
+    <string name="vault_calendar_go_to_today">今日に移動</string>
     <string name="vault_calendar_today">今日</string>
     <string name="vault_timeline_title">%1$sのタイムライン</string>
     <string name="vault_timeline_empty">この日の未完了タスクはありません</string>

@@ -89,7 +89,12 @@ internal fun VaultCalendar(
         initialPage = calendarPageFor(selectedDate.year, selectedDate.monthValue),
     ) { CalendarMonthCount }
     Column(modifier) {
-        CalendarMonthHeader(pagerState, busy)
+        CalendarMonthHeader(
+            pagerState = pagerState,
+            busy = busy,
+            today = today,
+            onGoToToday = { onSelect(today) },
+        )
         HorizontalPager(
             state = pagerState,
             modifier = Modifier.fillMaxWidth().verticalScroll(rememberScrollState()),
@@ -114,6 +119,8 @@ internal fun VaultCalendar(
 private fun CalendarMonthHeader(
     pagerState: PagerState,
     busy: Boolean,
+    today: LocalDate,
+    onGoToToday: () -> Unit,
 ) {
     val coroutineScope = rememberCoroutineScope()
     val page = pagerState.currentPage
@@ -159,6 +166,20 @@ private fun CalendarMonthHeader(
                     stringResource(R.string.vault_calendar_month, month.year, month.monthValue),
                     style = MaterialTheme.typography.titleMedium,
                     textAlign = TextAlign.Center,
+                )
+            }
+            IconButton(
+                onClick = {
+                    coroutineScope.launch {
+                        pagerState.animateScrollToPage(calendarPageFor(today.year, today.monthValue))
+                    }
+                    onGoToToday()
+                },
+                enabled = canNavigate,
+            ) {
+                Icon(
+                    painterResource(R.drawable.ic_vault_today),
+                    contentDescription = stringResource(R.string.vault_calendar_go_to_today),
                 )
             }
         }
