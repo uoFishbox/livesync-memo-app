@@ -2,6 +2,7 @@ package com.example.task_app
 
 import android.text.format.DateFormat
 import androidx.activity.compose.BackHandler
+import androidx.annotation.DrawableRes
 import androidx.annotation.StringRes
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
@@ -22,7 +23,7 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.AlertDialog
-import androidx.compose.material3.ColorScheme
+import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.LinearProgressIndicator
@@ -48,12 +49,10 @@ import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
-import androidx.compose.ui.text.SpanStyle
-import androidx.compose.ui.text.buildAnnotatedString
+import androidx.compose.ui.semantics.clearAndSetSemantics
+import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.text.font.FontFamily
-import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
-import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
 import com.example.task_app.ui.theme.TaskappTheme
@@ -316,13 +315,11 @@ private fun SyncSummary(
         RemoteSyncStatus.Current -> stringResource(R.string.vault_receive_current)
         is RemoteSyncStatus.Retrying -> stringResource(R.string.vault_receive_failed)
     }
-    val receiveNeedsAttention = status is RemoteSyncStatus.Retrying
     val pending = overview?.pending ?: 0
     val conflicts = overview?.conflicts ?: 0
     val rejected = overview?.rejected ?: 0
     val failedUpload = (uploadStatus as? UploadSyncStatus.Failed)?.takeIf { pending > 0 }
     val showUploadIssues = uploadStatus != UploadSyncStatus.Sending && (conflicts > 0 || rejected > 0)
-    val uploadNeedsAttention = failedUpload != null || showUploadIssues
     val uploadLabel = when {
         failedUpload != null -> stringResource(R.string.vault_upload_failed_summary)
         uploadStatus == UploadSyncStatus.Sending && pending > 0 ->
@@ -334,7 +331,8 @@ private fun SyncSummary(
         else -> stringResource(R.string.vault_upload_clear)
     }
 
-    // No container or chevron: the summary sits directly on the bottom bar background.
+    // Icon-only summary: one glyph per direction, plus a count only while something is left to do.
+    val summaryLabel = stringResource(R.string.vault_sync_summary, receiveLabel, uploadLabel)
     Surface(
         onClick = { showDetails = true },
         modifier = modifier,
@@ -343,20 +341,30 @@ private fun SyncSummary(
         shape = MaterialTheme.shapes.medium,
     ) {
         Row(
-            modifier = Modifier.heightIn(min = 32.dp).padding(start = 8.dp, top = 4.dp, end = 4.dp, bottom = 4.dp),
+            modifier = Modifier.heightIn(min = 32.dp)
+                .padding(horizontal = SyncMarkGap)
+                .clearAndSetSemantics { contentDescription = summaryLabel },
             verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(SyncMarkGap),
         ) {
-            Text(
-                text = buildAnnotatedString {
-                    withStyle(attentionStyle(receiveNeedsAttention, colors)) { append(receiveLabel) }
-                    append(" ・ ")
-                    withStyle(attentionStyle(uploadNeedsAttention, colors)) { append(uploadLabel) }
-                },
-                modifier = Modifier.weight(1f),
-                style = typography.labelSmall,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
-            )
+            ReceiveMark(status)
+            when {
+                failedUpload != null || showUploadIssues -> SyncMark(
+                    icon = R.drawable.ic_vault_sync_alert,
+                    tint = colors.error,
+                    count = (conflicts + rejected).takeIf { it > 0 },
+                )
+                uploadStatus == UploadSyncStatus.Sending -> SyncMark(
+                    icon = R.drawable.ic_vault_sync_send,
+                    tint = colors.primary,
+                    count = pending.takeIf { it > 0 },
+                )
+                pending > 0 -> SyncMark(
+                    icon = R.drawable.ic_vault_sync_pending,
+                    tint = colors.onSurfaceVariant,
+                    count = pending,
+                )
+            }
         }
     }
 
@@ -436,11 +444,57 @@ private fun SyncSummary(
     }
 }
 
-/** Styles a part of the one-line sync summary, emphasising parts that need attention. */
-private fun attentionStyle(needsAttention: Boolean, colors: ColorScheme) = SpanStyle(
-    color = if (needsAttention) colors.error else colors.onSurfaceVariant,
-    fontWeight = if (needsAttention) FontWeight.SemiBold else null,
-)
+// The bottom bar is tight: small glyphs with a tight gap instead of a sentence.
+private val SyncMarkSize = 16.dp
+private val SyncMarkGap = 6.dp
+
+/** One status glyph of the icon-only summary, with an optional count of items still to handle. */
+@Composable
+private fun SyncMark(@DrawableRes icon: Int, tint: Color, count: Int? = null) {
+    Row(
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(2.dp),
+    ) {
+        Icon(
+            painterResource(icon),
+            contentDescription = null,
+            modifier = Modifier.size(SyncMarkSize),
+            tint = tint,
+        )
+        if (count != null) {
+            Text(count.toString(), style = MaterialTheme.typography.labelSmall, color = tint)
+        }
+    }
+}
+
+/** Receiving progress, or whether the last pull succeeded. */
+@Composable
+private fun ReceiveMark(status: RemoteSyncStatus) {
+    val colors = MaterialTheme.colorScheme
+    when (status) {
+        RemoteSyncStatus.Checking, RemoteSyncStatus.Listing ->
+            SyncMark(R.drawable.ic_vault_sync_receive, colors.onSurfaceVariant)
+        is RemoteSyncStatus.Applying -> {
+            val total = status.total
+            if (total > 0) {
+                CircularProgressIndicator(
+                    progress = { status.completed.toFloat() / total },
+                    modifier = Modifier.size(SyncMarkSize),
+                    color = colors.primary,
+                    strokeWidth = 2.dp,
+                )
+            } else {
+                CircularProgressIndicator(
+                    modifier = Modifier.size(SyncMarkSize),
+                    color = colors.primary,
+                    strokeWidth = 2.dp,
+                )
+            }
+        }
+        RemoteSyncStatus.Current -> SyncMark(R.drawable.ic_vault_sync_synced, colors.onSurfaceVariant)
+        is RemoteSyncStatus.Retrying -> SyncMark(R.drawable.ic_vault_sync_alert, colors.error)
+    }
+}
 
 @Composable
 private fun LastRemoteCheck(readLastRemoteCheckAt: () -> Long?) {

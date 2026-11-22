@@ -21,6 +21,7 @@
     <string name="vault_sync_settings">同期設定</string>
     <string name="vault_sync_details">同期の詳細</string>
     <string name="vault_sync_details_close">閉じる</string>
+    <string name="vault_sync_summary">%1$s、%2$s</string>
     <string name="vault_sync_folder">同期フォルダ</string>
     <string name="vault_all_folders">すべてのフォルダ</string>
     <string name="vault_receive_checking">受信の接続を確認中</string>
