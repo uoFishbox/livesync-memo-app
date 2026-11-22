@@ -3,7 +3,9 @@
   "private": true,
   "type": "module",
   "dependencies": {
+    "@codemirror/language": "6.13.1",
     "@codemirror/state": "6.7.6",
+    "@codemirror/view": "6.43.15",
     "@type32/codemirror-rich-obsidian-editor": "0.5.0",
     "@vrtmrz/livesync-commonlib": "0.7.0",
     "codemirror": "6.0.2",

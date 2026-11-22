@@ -11,6 +11,13 @@ import android.webkit.WebResourceResponse
 import android.webkit.WebView
 import android.webkit.WebViewClient
 import androidx.compose.foundation.isSystemInDarkTheme
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
@@ -20,7 +27,9 @@ import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.toArgb
+import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.unit.dp
 import androidx.compose.ui.viewinterop.AndroidView
 import org.json.JSONObject
 
@@ -47,21 +56,50 @@ internal fun CodeMirrorEditor(
     val dark = isSystemInDarkTheme()
     val background = MaterialTheme.colorScheme.surface.toArgb()
     var failed by remember { mutableStateOf(false) }
+    var editor by remember { mutableStateOf<NoteEditorWebView?>(null) }
+    var readyDocument by remember { mutableStateOf<EditorDocument?>(null) }
     if (failed) {
         if (document != null) VaultError(stringResource(R.string.vault_editor_load_error))
         return
     }
 
-    AndroidView(
-        modifier = modifier,
-        factory = { context ->
-            NoteEditorWebView(
-                context, dark, { source, path, body -> currentOnEdit(source, path, body) },
-            ) { failed = true }.apply { setBackgroundColor(background) }
-        },
-        onRelease = NoteEditorWebView::release,
-        update = { it.show(document, note, edit, savedNote, hidden) },
-    )
+    Column(modifier) {
+        AndroidView(
+            modifier = Modifier.weight(1f).fillMaxWidth(),
+            factory = { context ->
+                NoteEditorWebView(
+                    context = context,
+                    dark = dark,
+                    onEdit = { source, path, body -> currentOnEdit(source, path, body) },
+                    onDocumentReady = { readyDocument = it },
+                    onFailure = { failed = true },
+                ).apply {
+                    setBackgroundColor(background)
+                    editor = this
+                }
+            },
+            onRelease = NoteEditorWebView::release,
+            update = { it.show(document, note, edit, savedNote, hidden) },
+        )
+        if (document != null && !hidden) {
+            val enabled = readyDocument == document
+            HorizontalDivider()
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                IconButton(onClick = { editor?.insertItem(document, task = true) }, enabled = enabled) {
+                    Icon(
+                        painter = painterResource(R.drawable.ic_vault_editor_add_task),
+                        contentDescription = stringResource(R.string.vault_editor_add_task),
+                    )
+                }
+                IconButton(onClick = { editor?.insertItem(document, task = false) }, enabled = enabled) {
+                    Icon(
+                        painter = painterResource(R.drawable.ic_vault_editor_add_list),
+                        contentDescription = stringResource(R.string.vault_editor_add_list),
+                    )
+                }
+            }
+        }
+    }
 }
 
 @SuppressLint("SetJavaScriptEnabled")
@@ -69,6 +107,7 @@ private class NoteEditorWebView(
     context: Context,
     private val dark: Boolean,
     private val onEdit: (Note?, String, String) -> Unit,
+    private val onDocumentReady: (EditorDocument?) -> Unit,
     private val onFailure: () -> Unit,
 ) : WebView(context) {
     private data class Snapshot(
@@ -150,6 +189,7 @@ private class NoteEditorWebView(
     fun show(document: EditorDocument?, note: Note?, edit: NoteEdit?, savedNote: Note?, hidden: Boolean) {
         this.hidden = hidden
         if (requestedDocument != document) {
+            onDocumentReady(null)
             offered = null
             saved = null
         } else if (savedNote != lastSave && savedNote?.path == document?.path) {
@@ -200,10 +240,24 @@ private class NoteEditorWebView(
         requestFocus()
         // The keyboard can only come up once Chromium attached its input connection, i.e. after the
         // script focused the editable content, so it has to wait for the evaluation result.
-        evaluateJavascript("NoteEditor.focus()") {
-            val keyboard = context.getSystemService(InputMethodManager::class.java)
-            keyboard?.showSoftInput(this, 0)
-        }
+        evaluateJavascript("NoteEditor.focus()") { showKeyboard() }
+    }
+
+    fun insertItem(document: EditorDocument, task: Boolean) {
+        val snapshot = displayed ?: return
+        if (released || hidden || pageState != PageState.Ready ||
+            snapshot.document != document || requestedDocument != document ||
+            snapshot.session != offered?.session
+        ) return
+
+        requestFocus()
+        evaluateJavascript("NoteEditor.insertItem(${snapshot.session},$task)") { showKeyboard() }
+    }
+
+    private fun showKeyboard() {
+        if (released || hidden || !hasFocus()) return
+        val keyboard = context.getSystemService(InputMethodManager::class.java)
+        keyboard?.showSoftInput(this, 0)
     }
 
     private fun updateVisibility() {
@@ -246,6 +300,9 @@ private class NoteEditorWebView(
                 val snapshot = pending.remove(id) ?: return@post
                 if (applied) {
                     displayed = if (usedSavedBody) snapshot.copy(note = snapshot.saved) else snapshot
+                    if (snapshot.document == requestedDocument && snapshot.session == offered?.session) {
+                        onDocumentReady(snapshot.document)
+                    }
                     updateVisibility()
                 }
             }

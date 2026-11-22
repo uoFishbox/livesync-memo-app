@@ -1,6 +1,7 @@
 import { EditorState } from '@codemirror/state'
 import { EditorView, minimalSetup } from 'codemirror'
 import { wysiwyg } from '@type32/codemirror-rich-obsidian-editor'
+import { listEditing, listItemTransaction } from './editor-list.mjs'
 import 'katex/dist/katex.min.css'
 import '@type32/codemirror-rich-obsidian-editor/editor.css'
 
@@ -20,6 +21,7 @@ function createExtensions(dark) {
     return [
         minimalSetup,
         wysiwyg(),
+        listEditing,
         EditorView.lineWrapping,
         EditorView.contentAttributes.of({ 'aria-label': 'Markdown', spellcheck: 'false' }),
         EditorView.theme({
@@ -63,6 +65,11 @@ window.NoteEditor = {
     // Called by Android once the WebView owns the native focus, so the caret is live as soon as the app opens.
     focus() {
         if (view) view.focus()
+    },
+    insertItem(session, task) {
+        if (displayedSession !== session) return
+        view.dispatch(listItemTransaction(view.state, task))
+        view.focus()
     },
     sync(id, session, storedBody, editedBody, savedBody, dark) {
         let body = editedBody ?? storedBody
