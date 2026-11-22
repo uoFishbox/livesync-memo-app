@@ -30,6 +30,7 @@ import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
+import androidx.compose.material3.IconButtonDefaults
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
@@ -104,6 +105,7 @@ internal fun VaultCalendar(
     selectedDate: LocalDate,
     today: LocalDate,
     busy: Boolean,
+    keepEnabledIconColor: Boolean,
     compact: Boolean,
     active: Boolean,
     onSelect: (LocalDate) -> Unit,
@@ -170,6 +172,7 @@ internal fun VaultCalendar(
             CalendarMonthHeader(
                 pagerState = pagerState,
                 busy = !interactive,
+                keepEnabledIconColor = keepEnabledIconColor && active,
                 today = today,
                 onGoToToday = { onSelect(today) },
             )
@@ -198,13 +201,23 @@ internal fun VaultCalendar(
 private fun CalendarMonthHeader(
     pagerState: PagerState,
     busy: Boolean,
+    keepEnabledIconColor: Boolean,
     today: LocalDate,
     onGoToToday: () -> Unit,
 ) {
     val coroutineScope = rememberCoroutineScope()
     val page = pagerState.currentPage
     val month = calendarMonthAt(page)
-    val canNavigate = !busy && !pagerState.isScrollInProgress
+    val scrolling = pagerState.isScrollInProgress
+    val canNavigate = !busy && !scrolling
+    val iconColors = IconButtonDefaults.iconButtonColors()
+    val navigationIconColors = if (keepEnabledIconColor && !scrolling) {
+        iconColors.copy(disabledContentColor = iconColors.contentColor)
+    } else {
+        iconColors
+    }
+    val hasPreviousMonth = page > 0
+    val hasNextMonth = page < pagerState.pageCount - 1
     var showMonthPicker by rememberSaveable { mutableStateOf(false) }
 
     Row(
@@ -213,7 +226,8 @@ private fun CalendarMonthHeader(
     ) {
         IconButton(
             onClick = { coroutineScope.launch { pagerState.animateScrollToPage(page - 1) } },
-            enabled = canNavigate && page > 0,
+            enabled = canNavigate && hasPreviousMonth,
+            colors = if (hasPreviousMonth) navigationIconColors else iconColors,
         ) {
             Icon(
                 painterResource(R.drawable.ic_vault_chevron),
@@ -255,6 +269,7 @@ private fun CalendarMonthHeader(
                     onGoToToday()
                 },
                 enabled = canNavigate,
+                colors = navigationIconColors,
             ) {
                 Icon(
                     painterResource(R.drawable.ic_vault_today),
@@ -264,7 +279,8 @@ private fun CalendarMonthHeader(
         }
         IconButton(
             onClick = { coroutineScope.launch { pagerState.animateScrollToPage(page + 1) } },
-            enabled = canNavigate && page < pagerState.pageCount - 1,
+            enabled = canNavigate && hasNextMonth,
+            colors = if (hasNextMonth) navigationIconColors else iconColors,
         ) {
             Icon(
                 painterResource(R.drawable.ic_vault_chevron),

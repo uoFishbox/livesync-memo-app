@@ -28,6 +28,7 @@ import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
+import androidx.compose.material3.IconButtonDefaults
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.LocalMinimumInteractiveComponentSize
 import androidx.compose.material3.MaterialTheme
@@ -67,6 +68,10 @@ import com.example.task_app.ui.theme.TaskappTheme
 import java.time.LocalDate
 import java.util.Date
 import kotlin.math.abs
+import kotlin.time.Duration.Companion.milliseconds
+import kotlinx.coroutines.delay
+
+private val BusyIconColorDelay = 200.milliseconds
 
 @Composable
 internal fun VaultOverview(
@@ -98,6 +103,15 @@ internal fun VaultOverview(
     requestedTask: TaskLocation? = null,
     onNoteRequestHandled: () -> Unit = {},
 ) {
+    var busyIconColorDelayElapsed by remember(busy) { mutableStateOf(false) }
+    if (busy) {
+        LaunchedEffect(Unit) {
+            delay(BusyIconColorDelay)
+            busyIconColorDelayElapsed = true
+        }
+    }
+    val keepEnabledIconColor = busy && !busyIconColorDelayElapsed
+
     var selectedDay by rememberSaveable { mutableStateOf(today.toEpochDay()) }
     val selectedDate = LocalDate.ofEpochDay(selectedDay)
     val notes = overview?.dates?.get(selectedDate).orEmpty()
@@ -232,6 +246,7 @@ internal fun VaultOverview(
                     selectedDate = selectedDate,
                     today = today,
                     busy = busy || openingTimeline,
+                    keepEnabledIconColor = keepEnabledIconColor && !openingTimeline,
                     compact = compact,
                     active = compact == (calendarMode == VaultCalendarMode.Compact),
                     onSelect = { date ->
@@ -274,10 +289,16 @@ internal fun VaultOverview(
                         SyncSummary(
                             directory, status, uploadStatus, readLastRemoteCheckAt, overview, Modifier.weight(1f),
                         )
+                        val settingsColors = IconButtonDefaults.iconButtonColors()
                         IconButton(
                             onClick = { leaveNote(onSettings) },
                             enabled = !busy,
                             modifier = Modifier.size(40.dp),
+                            colors = if (keepEnabledIconColor) {
+                                settingsColors.copy(disabledContentColor = settingsColors.contentColor)
+                            } else {
+                                settingsColors
+                            },
                         ) {
                             Icon(
                                 painterResource(R.drawable.ic_vault_settings),
