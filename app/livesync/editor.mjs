@@ -54,22 +54,21 @@ function show(body, dark, opening = false) {
     if (opening) {
         state = state.update({ selection: { anchor: state.doc.length } }).state
     }
-    if (view) {
-        view.setState(state)
-        view.scrollDOM.scrollTop = 0
-        view.scrollDOM.scrollLeft = 0
-    } else {
-        view = new EditorView({ parent: document.querySelector('#editor'), state })
-    }
+    const hadFocus = view?.hasFocus
+    // setState leaves Android's EditContext on the previous document and selection.
+    view?.destroy()
+    view = new EditorView({ parent: document.querySelector('#editor'), state })
+    if (hadFocus) view.focus()
     if (opening) {
         view.dispatch({ scrollIntoView: true })
     }
 }
 
 window.NoteEditor = {
-    // Called by Android once the WebView owns the native focus, so the caret is live as soon as the app opens.
-    focus() {
-        if (view) view.focus()
+    focus(session) {
+        if (displayedSession !== session) return false
+        view.focus()
+        return view.hasFocus
     },
     toggleItem(session, task) {
         if (displayedSession !== session) return

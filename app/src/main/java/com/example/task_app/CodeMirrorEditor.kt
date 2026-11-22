@@ -2,6 +2,7 @@ package com.example.task_app
 
 import android.annotation.SuppressLint
 import android.content.Context
+import android.os.SystemClock
 import android.view.MotionEvent
 import android.view.inputmethod.InputMethodManager
 import android.webkit.JavascriptInterface
@@ -44,6 +45,7 @@ private const val EDITOR_ORIGIN = "https://$EDITOR_HOST/editor/"
 private const val EDITOR_PAGE = EDITOR_ORIGIN + "index.html"
 private const val EDITOR_BRIDGE = "NativeNoteEditor"
 private const val EDITOR_READY_TIMEOUT_MS = 10_000L
+private const val EDITOR_FOCUS_TIMEOUT_MS = 500L
 
 internal data class EditorDocument(val path: String, val reset: Int)
 
@@ -185,6 +187,10 @@ private class NoteEditorWebView(
         val saved: Note?,
     )
 
+    private class FocusAttempt(val snapshot: Snapshot) {
+        val deadline = SystemClock.uptimeMillis() + EDITOR_FOCUS_TIMEOUT_MS
+    }
+
     private enum class PageState { Loading, Ready, Failed }
 
     private var pageState = PageState.Loading
@@ -202,9 +208,10 @@ private class NoteEditorWebView(
     private var lastSave: Note? = null
     private var saved: Note? = null
     private var hidden = false
-    private var focusedEditor = false
+    private var hasAutoFocused = false
     // Set while the selected day has no note, so the note replacing it opens ready to type.
     private var focusNextDocument = false
+    private var focusAttempt: FocusAttempt? = null
 
     init {
         visibility = INVISIBLE
@@ -255,6 +262,15 @@ private class NoteEditorWebView(
         return handled
     }
 
+    override fun onWindowFocusChanged(hasWindowFocus: Boolean) {
+        super.onWindowFocusChanged(hasWindowFocus)
+        if (hasWindowFocus) {
+            post { focusEditor() }
+        } else {
+            focusAttempt = null
+        }
+    }
+
     fun show(
         document: EditorDocument?,
         note: Note?,
@@ -267,6 +283,7 @@ private class NoteEditorWebView(
         this.hidden = hidden || noNote
         // Whatever replaces an empty day is the note the user just asked for, so it takes the focus.
         if (noNote) focusNextDocument = true
+        if (this.hidden || requestedDocument != document) focusAttempt = null
         if (requestedDocument != document) {
             onDocumentReady(null)
             offered = null
@@ -305,23 +322,67 @@ private class NoteEditorWebView(
                 "${saved?.body?.let(JSONObject::quote) ?: "null"},$dark)",
             null,
         )
-        focusEditor()
     }
 
-    /**
-     * Gives the editor the input focus once a note is on screen, so the app opens ready to type.
-     * The WebView has to hold the native focus before CodeMirror takes the caret, otherwise the
-     * keyboard never attaches; the script runs after NoteEditor.sync, so the view already exists.
-     */
     private fun focusEditor() {
-        if (hidden || (focusedEditor && !focusNextDocument)) return
-        focusedEditor = true
-        focusNextDocument = false
-        requestFocus()
-        // The keyboard can only come up once Chromium attached its input connection, i.e. after the
-        // script focused the editable content, so it has to wait for the evaluation result.
-        evaluateJavascript("NoteEditor.focus()") { showKeyboard() }
+        val snapshot = displayed ?: return
+        if (focusAttempt != null || (hasAutoFocused && !focusNextDocument) ||
+            !isCurrentEditor(snapshot) || !hasWindowFocus()
+        ) return
+
+        val attempt = FocusAttempt(snapshot)
+        focusAttempt = attempt
+        advanceFocus(attempt)
     }
+
+    private fun advanceFocus(attempt: FocusAttempt, domFocused: Boolean = false) {
+        if (focusAttempt !== attempt) return
+        if (!isCurrentEditor(attempt.snapshot) || !hasWindowFocus()) {
+            focusAttempt = null
+            return
+        }
+
+        if (domFocused) {
+            if (!hasFocus()) {
+                focusAttempt = null
+                return
+            }
+            val keyboard = context.getSystemService(InputMethodManager::class.java)
+            // Chromium establishes the input connection separately from the JavaScript callback.
+            if (keyboard != null && keyboard.isActive(this) && keyboard.isAcceptingText &&
+                keyboard.showSoftInput(this, 0)
+            ) {
+                hasAutoFocused = true
+                focusNextDocument = false
+                focusAttempt = null
+                return
+            }
+        } else if (requestFocus()) {
+            evaluateJavascript("NoteEditor.focus(${attempt.snapshot.session})") { result ->
+                if (result == "true") {
+                    advanceFocus(attempt, domFocused = true)
+                } else {
+                    retryFocus(attempt, domFocused = false)
+                }
+            }
+            return
+        }
+        retryFocus(attempt, domFocused)
+    }
+
+    private fun retryFocus(attempt: FocusAttempt, domFocused: Boolean) {
+        if (focusAttempt !== attempt) return
+        if (SystemClock.uptimeMillis() < attempt.deadline) {
+            postOnAnimation { advanceFocus(attempt, domFocused) }
+        } else {
+            focusAttempt = null
+        }
+    }
+
+    private fun isCurrentEditor(snapshot: Snapshot): Boolean =
+        !released && !hidden && isShown && pageState == PageState.Ready &&
+            snapshot.document == requestedDocument && snapshot.session == offered?.session &&
+            snapshot.session == displayed?.session
 
     fun toggleItem(document: EditorDocument?, task: Boolean) =
         runEditCommand(document) { session -> "NoteEditor.toggleItem($session,$task)" }
@@ -331,19 +392,15 @@ private class NoteEditorWebView(
 
     private fun runEditCommand(document: EditorDocument?, script: (Int) -> String) {
         val snapshot = displayed ?: return
-        if (released || hidden || pageState != PageState.Ready ||
-            snapshot.document != document || requestedDocument != document ||
-            snapshot.session != offered?.session
-        ) return
+        if (snapshot.document != document || !isCurrentEditor(snapshot)) return
 
         requestFocus()
-        evaluateJavascript(script(snapshot.session)) { showKeyboard() }
-    }
-
-    private fun showKeyboard() {
-        if (released || hidden || !hasFocus()) return
-        val keyboard = context.getSystemService(InputMethodManager::class.java)
-        keyboard?.showSoftInput(this, 0)
+        evaluateJavascript(script(snapshot.session)) {
+            if (isCurrentEditor(snapshot) && hasFocus() && hasWindowFocus()) {
+                context.getSystemService(InputMethodManager::class.java)
+                    ?.showSoftInput(this, 0)
+            }
+        }
     }
 
     private fun updateVisibility() {
@@ -390,6 +447,7 @@ private class NoteEditorWebView(
                         onDocumentReady(snapshot.document)
                     }
                     updateVisibility()
+                    focusEditor()
                 }
             }
         }
