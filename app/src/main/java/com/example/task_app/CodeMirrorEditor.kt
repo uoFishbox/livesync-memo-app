@@ -3,6 +3,7 @@ package com.example.task_app
 import android.annotation.SuppressLint
 import android.content.Context
 import android.view.MotionEvent
+import android.view.inputmethod.InputMethodManager
 import android.webkit.JavascriptInterface
 import android.webkit.RenderProcessGoneDetail
 import android.webkit.WebResourceRequest
@@ -94,6 +95,7 @@ private class NoteEditorWebView(
     private var lastSave: Note? = null
     private var saved: Note? = null
     private var hidden = false
+    private var focusedEditor = false
 
     init {
         visibility = INVISIBLE
@@ -176,6 +178,24 @@ private class NoteEditorWebView(
                 "${saved?.body?.let(JSONObject::quote) ?: "null"},$dark)",
             null,
         )
+        focusEditor()
+    }
+
+    /**
+     * Gives the editor the input focus once a note is on screen, so the app opens ready to type.
+     * The WebView has to hold the native focus before CodeMirror takes the caret, otherwise the
+     * keyboard never attaches; the script runs after NoteEditor.sync, so the view already exists.
+     */
+    private fun focusEditor() {
+        if (focusedEditor || hidden) return
+        focusedEditor = true
+        requestFocus()
+        // The keyboard can only come up once Chromium attached its input connection, i.e. after the
+        // script focused the editable content, so it has to wait for the evaluation result.
+        evaluateJavascript("NoteEditor.focus()") {
+            val keyboard = context.getSystemService(InputMethodManager::class.java)
+            keyboard?.showSoftInput(this, 0)
+        }
     }
 
     private fun updateVisibility() {

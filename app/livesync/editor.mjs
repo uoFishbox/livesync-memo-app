@@ -60,6 +60,10 @@ function show(body, dark, opening = false) {
 }
 
 window.NoteEditor = {
+    // Called by Android once the WebView owns the native focus, so the caret is live as soon as the app opens.
+    focus() {
+        if (view) view.focus()
+    },
     sync(id, session, storedBody, editedBody, savedBody, dark) {
         let body = editedBody ?? storedBody
         let usedSavedBody = false
