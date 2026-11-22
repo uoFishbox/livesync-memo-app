@@ -30,7 +30,7 @@ internal fun VaultEditor(
     loading: Boolean,
     model: VaultViewModel,
     newNote: NewNoteActions?,
-    startupEditorFocus: StartupEditorFocus,
+    editorFocus: EditorFocus,
     editorInput: EditorInput,
 ) {
     val edit = model.edit?.takeIf { it.path == path }
@@ -51,7 +51,7 @@ internal fun VaultEditor(
                 // A day without a note keeps the toolbar, so its first item can create the note.
                 noNote = path == null,
                 newNote = newNote,
-                startupEditorFocus = startupEditorFocus,
+                editorFocus = editorFocus,
                 editorInput = editorInput,
                 modifier = Modifier.matchParentSize().clip(MaterialTheme.shapes.large),
             )

@@ -69,13 +69,22 @@ internal class EditorInput {
     }
 }
 
-/** Shares one automatic keyboard request across editor instances in the same activity. */
-internal class StartupEditorFocus(pending: Boolean) {
-    var pending = pending
-        private set
+/** Shares a one-shot keyboard request across editor instances. */
+internal class EditorFocus(atStartup: Boolean) {
+    // A request without a path applies to the first document opened at startup.
+    private class Request(val path: String? = null)
+
+    private var pending by mutableStateOf(if (atStartup) Request() else null)
+
+    fun request(path: String) {
+        pending = Request(path)
+    }
+
+    fun isPendingFor(path: String): Boolean =
+        pending?.let { it.path == null || it.path == path } == true
 
     fun cancel() {
-        pending = false
+        pending = null
     }
 }
 
@@ -95,7 +104,7 @@ internal fun CodeMirrorEditor(
     edit: NoteEdit?,
     savedNote: Note?,
     onEdit: (Note?, String, String) -> Unit,
-    startupEditorFocus: StartupEditorFocus,
+    editorFocus: EditorFocus,
     editorInput: EditorInput,
     modifier: Modifier = Modifier,
     // Replaces the editor and its toolbar, e.g. for a conflicting or a removed note.
@@ -128,7 +137,7 @@ internal fun CodeMirrorEditor(
                 NoteEditorWebView(
                     context = context,
                     dark = dark,
-                    startupEditorFocus = startupEditorFocus,
+                    editorFocus = editorFocus,
                     onEdit = { source, path, body -> currentOnEdit(source, path, body) },
                     onDocumentReady = { readyDocument = it },
                     onFailure = {
@@ -221,7 +230,7 @@ private fun EditorCommand(
 internal class NoteEditorWebView(
     context: Context,
     private val dark: Boolean,
-    private val startupEditorFocus: StartupEditorFocus,
+    private val editorFocus: EditorFocus,
     private val onEdit: (Note?, String, String) -> Unit,
     private val onDocumentReady: (EditorDocument?) -> Unit,
     private val onFailure: () -> Unit,
@@ -351,6 +360,7 @@ internal class NoteEditorWebView(
         requestedEdit = edit
         updateVisibility()
         sendDocument()
+        focusEditor()
     }
 
     private fun sendDocument() {
@@ -403,7 +413,7 @@ internal class NoteEditorWebView(
 
     private fun focusEditor() {
         val snapshot = displayed ?: return
-        if (focusAttempt != null || !startupEditorFocus.pending ||
+        if (focusAttempt != null || !editorFocus.isPendingFor(snapshot.document.path) ||
             !isCurrentEditor(snapshot) || !hasWindowFocus()
         ) return
 
@@ -414,7 +424,9 @@ internal class NoteEditorWebView(
 
     private fun advanceFocus(attempt: FocusAttempt, domFocused: Boolean = false) {
         if (focusAttempt !== attempt) return
-        if (!startupEditorFocus.pending || !isCurrentEditor(attempt.snapshot) || !hasWindowFocus()) {
+        if (!editorFocus.isPendingFor(attempt.snapshot.document.path) ||
+            !isCurrentEditor(attempt.snapshot) || !hasWindowFocus()
+        ) {
             focusAttempt = null
             return
         }
@@ -429,7 +441,7 @@ internal class NoteEditorWebView(
             if (keyboard != null && keyboard.isActive(this) && keyboard.isAcceptingText &&
                 keyboard.showSoftInput(this, 0)
             ) {
-                startupEditorFocus.cancel()
+                editorFocus.cancel()
                 focusAttempt = null
                 return
             }
