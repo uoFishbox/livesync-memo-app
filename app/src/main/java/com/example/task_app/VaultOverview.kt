@@ -122,7 +122,7 @@ internal fun VaultOverview(
         )
     }
 
-    BackHandler(enabled = timelineVisible || editedPath != null || busy) {
+    BackHandler {
         if (timelineVisible) setTimelineVisible(false) else leaveNote(onExit)
     }
 

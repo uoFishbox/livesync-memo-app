@@ -86,6 +86,7 @@ private fun VaultScreen(
     onStatus: (RemoteSyncStatus) -> Unit,
 ) {
 
+    val editorInput = remember(connection) { EditorInput() }
     var status by remember(connection) { mutableStateOf<RemoteSyncStatus>(RemoteSyncStatus.Checking) }
     LaunchedEffect(connection, lifecycle) {
         lifecycle.repeatOnLifecycle(Lifecycle.State.STARTED) {
@@ -153,11 +154,12 @@ private fun VaultScreen(
                     model = model,
                     newNote = newNote,
                     startupEditorFocus = startupEditorFocus,
+                    editorInput = editorInput,
                 )
             },
             onLeave = { onSaved, onFailure ->
                 startupEditorFocus.cancel()
-                model.leaveEditor(onSaved, onFailure)
+                model.leaveEditor(editorInput, onSaved, onFailure)
             },
             onDiscard = model::discardEdit,
             onExit = onExit,

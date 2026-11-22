@@ -31,6 +31,7 @@ internal fun VaultEditor(
     model: VaultViewModel,
     newNote: NewNoteActions?,
     startupEditorFocus: StartupEditorFocus,
+    editorInput: EditorInput,
 ) {
     val edit = model.edit?.takeIf { it.path == path }
     val hasNote = note != null || edit != null
@@ -51,6 +52,7 @@ internal fun VaultEditor(
                 noNote = path == null,
                 newNote = newNote,
                 startupEditorFocus = startupEditorFocus,
+                editorInput = editorInput,
                 modifier = Modifier.matchParentSize().clip(MaterialTheme.shapes.large),
             )
             when {

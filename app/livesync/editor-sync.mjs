@@ -5,6 +5,24 @@ const diff = new DiffMatchPatch()
 // Bound the diff work on the WebView thread. Unmatched text becomes a single replacement.
 diff.Diff_Timeout = 0.025
 
+export function normalizeEditorBody(body) {
+    return body.replace(/\r\n?/g, '\n')
+}
+
+export function resolveEditorSync(current, baseline, body, savedBody) {
+    const local = normalizeEditorBody(current)
+    const previous = normalizeEditorBody(baseline)
+    const incoming = normalizeEditorBody(body)
+    const saved = savedBody == null ? null : normalizeEditorBody(savedBody)
+
+    // Local input can arrive before Android receives its change event.
+    if (local !== previous && local !== incoming && local !== saved) return null
+
+    // Room can still expose the previous body immediately after the save completes.
+    const usedSavedBody = local === saved && incoming === previous && incoming !== local
+    return { body: usedSavedBody ? current : body, usedSavedBody }
+}
+
 export function syncEditorBody(state, body) {
     const changes = []
     let offset = 0

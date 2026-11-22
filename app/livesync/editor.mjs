@@ -1,13 +1,14 @@
 import { indentUnit } from '@codemirror/language'
-import { EditorState, Transaction } from '@codemirror/state'
+import { Compartment, EditorState, Transaction } from '@codemirror/state'
 import { EditorView, minimalSetup } from 'codemirror'
 import { indentListItem, outdentListItem, wysiwyg } from '@type32/codemirror-rich-obsidian-editor'
 import { listEditing, toggleListItem } from './editor-list.mjs'
-import { syncEditorBody } from './editor-sync.mjs'
+import { normalizeEditorBody, resolveEditorSync, syncEditorBody } from './editor-sync.mjs'
 import 'katex/dist/katex.min.css'
 import '@type32/codemirror-rich-obsidian-editor/editor.css'
 
 const tabSize = 4
+const editing = new Compartment()
 
 let view
 let extensions
@@ -15,6 +16,7 @@ let baseline
 let lineEnding
 let displayedId
 let displayedSession
+let paused = false
 
 function bodyOf(state) {
     return state.doc.toString().replaceAll('\n', lineEnding)
@@ -24,6 +26,7 @@ function createExtensions(dark) {
     document.documentElement.classList.toggle('dark', dark)
     return [
         minimalSetup,
+        editing.of([]),
         wysiwyg(),
         listEditing,
         EditorState.tabSize.of(tabSize),
@@ -58,25 +61,52 @@ function openDocument(body, dark) {
     const hadFocus = view?.hasFocus
     // setState leaves Android's EditContext on the previous document and selection.
     view?.destroy()
+    paused = false
     view = new EditorView({ parent: document.querySelector('#editor'), state })
     if (hadFocus) view.focus()
     view.dispatch({ scrollIntoView: true })
 }
 
 window.NoteEditor = {
+    capture(session, token) {
+        if (displayedSession !== session) {
+            NativeNoteEditor.onCapture(token, 0, '', false)
+            return
+        }
+        paused = true
+        const editor = view
+        editor.contentDOM.blur()
+        editor.requestMeasure({
+            // CodeMirror flushes pending Android input before measuring.
+            read: () => queueMicrotask(() => {
+                if (!paused || view !== editor || displayedSession !== session) return
+                editor.dispatch({
+                    effects: editing.reconfigure([EditorView.editable.of(false), EditorState.readOnly.of(true)]),
+                })
+                const body = bodyOf(editor.state)
+                const changed = normalizeEditorBody(body) !== normalizeEditorBody(baseline)
+                NativeNoteEditor.onCapture(token, displayedId, body, changed)
+            }),
+        })
+    },
+    resume(session) {
+        if (displayedSession !== session || !paused) return
+        paused = false
+        view.dispatch({ effects: editing.reconfigure([]) })
+    },
     focus(session) {
-        if (displayedSession !== session) return false
+        if (displayedSession !== session || paused) return false
         view.focus()
         return view.hasFocus
     },
     toggleItem(session, task) {
-        if (displayedSession !== session) return
+        if (displayedSession !== session || paused) return
         const transaction = toggleListItem(view.state, task)
         if (transaction) view.dispatch(transaction)
         view.focus()
     },
     changeIndent(session, increase) {
-        if (displayedSession !== session) return
+        if (displayedSession !== session || paused) return
         const command = increase ? indentListItem : outdentListItem
         command(view)
         view.focus()
@@ -89,16 +119,13 @@ window.NoteEditor = {
             baseline = storedBody
         } else {
             const current = bodyOf(view.state)
-            if (current !== baseline && current !== body && current !== savedBody) {
-                // Keep local input that arrived before Android received its change event.
+            const decision = resolveEditorSync(current, baseline, body, savedBody)
+            if (decision === null) {
                 NativeNoteEditor.onSync(id, false, false)
                 return
             }
-            // Room may still expose the previous body immediately after the save completes.
-            if (current === savedBody && body === baseline && body !== current) {
-                body = current
-                usedSavedBody = true
-            }
+            body = decision.body
+            usedSavedBody = decision.usedSavedBody
             if (current !== body) {
                 const transaction = syncEditorBody(view.state, body)
                 lineEnding = body.includes('\r\n') ? '\r\n' : '\n'

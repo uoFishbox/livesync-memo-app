@@ -38,6 +38,8 @@ import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.viewinterop.AndroidView
+import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.withTimeoutOrNull
 import org.json.JSONObject
 
 private const val EDITOR_HOST = "appassets.androidplatform.net"
@@ -48,6 +50,24 @@ private const val EDITOR_READY_TIMEOUT_MS = 10_000L
 private const val EDITOR_FOCUS_TIMEOUT_MS = 500L
 
 internal data class EditorDocument(val path: String, val reset: Int)
+
+internal class EditorInput {
+    private var editor: NoteEditorWebView? = null
+
+    fun attach(view: NoteEditorWebView) {
+        editor = view
+    }
+
+    fun detach(view: NoteEditorWebView) {
+        if (editor === view) editor = null
+    }
+
+    suspend fun captureLatest(): Boolean = editor?.captureLatest() ?: true
+
+    fun resume() {
+        editor?.resumeInput()
+    }
+}
 
 /** Shares one automatic keyboard request across editor instances in the same activity. */
 internal class StartupEditorFocus(pending: Boolean) {
@@ -76,6 +96,7 @@ internal fun CodeMirrorEditor(
     savedNote: Note?,
     onEdit: (Note?, String, String) -> Unit,
     startupEditorFocus: StartupEditorFocus,
+    editorInput: EditorInput,
     modifier: Modifier = Modifier,
     // Replaces the editor and its toolbar, e.g. for a conflicting or a removed note.
     hidden: Boolean,
@@ -91,7 +112,12 @@ internal fun CodeMirrorEditor(
     var editor by remember { mutableStateOf<NoteEditorWebView?>(null) }
     var readyDocument by remember { mutableStateOf<EditorDocument?>(null) }
     if (failed) {
-        if (document != null) VaultError(stringResource(R.string.vault_editor_load_error))
+        Column(modifier) {
+            VaultError(stringResource(R.string.vault_editor_load_error))
+            TextButton(onClick = { failed = false }) {
+                Text(stringResource(R.string.vault_editor_retry))
+            }
+        }
         return
     }
 
@@ -105,13 +131,21 @@ internal fun CodeMirrorEditor(
                     startupEditorFocus = startupEditorFocus,
                     onEdit = { source, path, body -> currentOnEdit(source, path, body) },
                     onDocumentReady = { readyDocument = it },
-                    onFailure = { failed = true },
+                    onFailure = {
+                        readyDocument = null
+                        failed = true
+                    },
                 ).apply {
                     setBackgroundColor(background)
+                    editorInput.attach(this)
                     editor = this
                 }
             },
-            onRelease = NoteEditorWebView::release,
+            onRelease = {
+                editorInput.detach(it)
+                if (editor === it) editor = null
+                it.release()
+            },
             update = { it.show(document, note, edit, savedNote, hidden, noNote) },
         )
         if (!hidden) {
@@ -184,7 +218,7 @@ private fun EditorCommand(
 }
 
 @SuppressLint("SetJavaScriptEnabled")
-private class NoteEditorWebView(
+internal class NoteEditorWebView(
     context: Context,
     private val dark: Boolean,
     private val startupEditorFocus: StartupEditorFocus,
@@ -200,6 +234,10 @@ private class NoteEditorWebView(
         val saved: Note?,
     )
 
+    private class Capture(val token: Int, val session: Int) {
+        val result = CompletableDeferred<Boolean>()
+    }
+
     private class FocusAttempt(val snapshot: Snapshot) {
         val deadline = SystemClock.uptimeMillis() + EDITOR_FOCUS_TIMEOUT_MS
     }
@@ -211,6 +249,9 @@ private class NoteEditorWebView(
     private val readyTimeout = Runnable {
         if (pageState == PageState.Loading) fail()
     }
+    private val syncTimeout = Runnable { fail() }
+    private var capture: Capture? = null
+    private var captureToken = 0
     private var requestedDocument: EditorDocument? = null
     private var requestedNote: Note? = null
     private var requestedEdit: NoteEdit? = null
@@ -262,6 +303,8 @@ private class NoteEditorWebView(
     override fun dispatchTouchEvent(event: MotionEvent): Boolean {
         val action = event.actionMasked
         if (action == MotionEvent.ACTION_DOWN) {
+            val snapshot = displayed ?: return false
+            if (!isCurrentEditor(snapshot)) return false
             // Keep swipes on CodeMirror in the WebView instead of the enclosing Compose list.
             parent?.requestDisallowInterceptTouchEvent(true)
         }
@@ -293,6 +336,7 @@ private class NoteEditorWebView(
         this.hidden = hidden || noNote
         if (this.hidden || requestedDocument != document) focusAttempt = null
         if (requestedDocument != document) {
+            if (hasFocus()) clearFocus()
             onDocumentReady(null)
             offered = null
             saved = null
@@ -310,7 +354,7 @@ private class NoteEditorWebView(
     }
 
     private fun sendDocument() {
-        if (released || pageState != PageState.Ready) return
+        if (released || pageState != PageState.Ready || capture != null) return
         val document = requestedDocument ?: return
         val note = requestedNote
         val edit = requestedEdit
@@ -322,6 +366,7 @@ private class NoteEditorWebView(
         val snapshot = Snapshot(id, session, document, note, saved)
         offered = snapshot
         this.saved = null
+        if (pending.isEmpty()) postDelayed(syncTimeout, EDITOR_READY_TIMEOUT_MS)
         pending[id] = snapshot
         val stored = note?.body.orEmpty()
         val edited = edit?.body?.takeUnless { it == stored }
@@ -330,6 +375,30 @@ private class NoteEditorWebView(
                 "${saved?.body?.let(JSONObject::quote) ?: "null"},$dark)",
             null,
         )
+    }
+
+    suspend fun captureLatest(): Boolean {
+        val snapshot = displayed ?: return true
+        if (released || pageState != PageState.Ready || hidden || snapshot.document != requestedDocument) {
+            return true
+        }
+
+        val request = Capture(++captureToken, snapshot.session)
+        capture = request
+        focusAttempt = null
+        evaluateJavascript("NoteEditor.capture(${request.session},${request.token})", null)
+        val result = withTimeoutOrNull(EDITOR_READY_TIMEOUT_MS) { request.result.await() }
+        if (result == null) fail()
+        return result == true
+    }
+
+    fun resumeInput() {
+        val request = capture ?: return
+        capture = null
+        if (released || pageState != PageState.Ready) return
+        if (hasFocus()) clearFocus()
+        evaluateJavascript("NoteEditor.resume(${request.session})", null)
+        sendDocument()
     }
 
     private fun focusEditor() {
@@ -387,7 +456,7 @@ private class NoteEditorWebView(
     }
 
     private fun isCurrentEditor(snapshot: Snapshot): Boolean =
-        !released && !hidden && isShown && pageState == PageState.Ready &&
+        !released && !hidden && isShown && pageState == PageState.Ready && capture == null &&
             snapshot.document == requestedDocument && snapshot.session == offered?.session &&
             snapshot.session == displayed?.session
 
@@ -420,15 +489,23 @@ private class NoteEditorWebView(
     private fun fail() {
         if (released || pageState == PageState.Failed) return
         pageState = PageState.Failed
-        removeCallbacks(readyTimeout)
+        stopCallbacks()
         onFailure()
     }
 
     fun release() {
         released = true
-        removeCallbacks(readyTimeout)
-        removeJavascriptInterface(EDITOR_BRIDGE)
+        stopCallbacks()
         destroy()
+    }
+
+    private fun stopCallbacks() {
+        removeCallbacks(readyTimeout)
+        removeCallbacks(syncTimeout)
+        pending.clear()
+        focusAttempt = null
+        capture?.result?.complete(false)
+        capture = null
     }
 
     private inner class Bridge {
@@ -446,8 +523,9 @@ private class NoteEditorWebView(
         @JavascriptInterface
         fun onSync(id: Int, applied: Boolean, usedSavedBody: Boolean) {
             post {
-                if (released) return@post
+                if (released || pageState != PageState.Ready) return@post
                 val snapshot = pending.remove(id) ?: return@post
+                if (pending.isEmpty()) removeCallbacks(syncTimeout)
                 if (applied) {
                     displayed = if (usedSavedBody) snapshot.copy(note = snapshot.saved) else snapshot
                     if (snapshot.document == requestedDocument && snapshot.session == offered?.session) {
@@ -460,9 +538,21 @@ private class NoteEditorWebView(
         }
 
         @JavascriptInterface
+        fun onCapture(token: Int, id: Int, body: String, changed: Boolean) {
+            post {
+                val request = capture?.takeIf { it.token == token } ?: return@post
+                val snapshot = displayed?.takeIf {
+                    it.id == id && it.session == request.session && it.document == requestedDocument
+                }
+                if (snapshot != null && changed) onEdit(snapshot.note, snapshot.document.path, body)
+                request.result.complete(snapshot != null)
+            }
+        }
+
+        @JavascriptInterface
         fun onEdit(id: Int, body: String) {
             post {
-                if (released) return@post
+                if (released || pageState != PageState.Ready) return@post
                 val snapshot = displayed ?: return@post
                 if (snapshot.id == id && snapshot.document == requestedDocument &&
                     snapshot.session == offered?.session

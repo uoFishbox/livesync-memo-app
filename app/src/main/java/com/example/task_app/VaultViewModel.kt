@@ -160,7 +160,7 @@ internal class VaultViewModel(application: Application) : AndroidViewModel(appli
 
     fun edit(note: Note?, path: String, body: String) {
         val current = edit
-        if (current != null && current.path != path) return
+        if (current != null && (current.path != path || current.body == body)) return
         val source = savedNote?.takeIf { it.path == path && note == lastSaveSource } ?: note
         edit = current?.copy(body = body) ?: NoteEdit(path, body, source)
         saveError = null
@@ -181,20 +181,16 @@ internal class VaultViewModel(application: Application) : AndroidViewModel(appli
         viewModelScope.launch { persistAllEdits() }
     }
 
-    fun leaveEditor(onSaved: () -> Unit, onFailure: () -> Unit) {
+    fun leaveEditor(editorInput: EditorInput, onSaved: () -> Unit, onFailure: () -> Unit) {
         if (busy) return
-        if (edit == null) {
-            onSaved()
-            return
-        }
         busy = true
         viewModelScope.launch {
-            val saved = try {
-                persistAllEdits()
+            try {
+                if (editorInput.captureLatest() && persistAllEdits()) onSaved() else onFailure()
             } finally {
+                editorInput.resume()
                 busy = false
             }
-            if (saved) onSaved() else onFailure()
         }
     }
 
