@@ -43,10 +43,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.clipToBounds
-import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.draw.rotate
-import androidx.compose.ui.geometry.Offset
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
@@ -75,10 +72,9 @@ private const val DaysPerWeek = 7
 private val CalendarDayMinHeight = 46.dp
 private val CalendarWeekdayVerticalPadding = 6.dp
 
-// The grid is a ruled table: one hairline per week row plus a vertical rule before the weekend
-// column, so the day cells themselves stay flat until a day is selected.
-private val CalendarGridLineWidth = 1.dp
-private const val CalendarGridLineAlpha = 0.4f
+// The weekday labels stay quieter than the day numbers, so the month reads at a glance without the
+// header competing with the dates.
+private const val CalendarWeekdayLabelAlpha = 0.7f
 
 // The selected day is a filled circle around the number instead of a tinted cell.
 private val CalendarDayNumberSize = 32.dp
@@ -88,6 +84,10 @@ private val CalendarDayNumberSize = 32.dp
 // smaller than the outlined marker it replaces.
 private val CalendarTaskMarkerSize = 5.dp
 private val CalendarTaskMarkerGap = 2.dp
+
+// The day content is lifted off the bottom of its row, so the task dot keeps a readable gap from the
+// week boundary instead of touching it.
+private val CalendarDayBottomInset = 4.dp
 private val calendarWeekdayLabels = (listOf(DayOfWeek.SUNDAY) + DayOfWeek.entries.take(6))
     .map { it.getDisplayName(TextStyle.SHORT, Locale.JAPANESE) }
 
@@ -382,15 +382,11 @@ private fun CalendarMonth(
     val firstDayOffset = month.atDay(1).dayOfWeek.value % DaysPerWeek
     val dayCount = month.lengthOfMonth()
     val weekCount = (firstDayOffset + dayCount + DaysPerWeek - 1) / DaysPerWeek
-    val weekdayColor = MaterialTheme.colorScheme.onSurfaceVariant
+    val weekdayColor = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = CalendarWeekdayLabelAlpha)
     val weekdayStyle = MaterialTheme.typography.labelMedium
-    val lineColor = MaterialTheme.colorScheme.outlineVariant.copy(alpha = CalendarGridLineAlpha)
 
     Column(modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp)) {
-        Row(
-            modifier = Modifier.fillMaxWidth()
-                .calendarGridRule(lineColor, bottomRule = true),
-        ) {
+        Row(modifier = Modifier.fillMaxWidth()) {
             for (label in calendarWeekdayLabels) {
                 Text(
                     text = label,
@@ -402,13 +398,7 @@ private fun CalendarMonth(
             }
         }
         for (week in 0 until weekCount) {
-            Row(
-                modifier = Modifier.fillMaxWidth().calendarGridRule(
-                    color = lineColor,
-                    // The month ends without a rule, so the grid does not look boxed in.
-                    bottomRule = week < weekCount - 1,
-                ),
-            ) {
+            Row(modifier = Modifier.fillMaxWidth()) {
                 for (column in 0 until DaysPerWeek) {
                     val day = week * DaysPerWeek + column - firstDayOffset + 1
                     Box(Modifier.weight(1f).heightIn(min = CalendarDayMinHeight)) {
@@ -427,16 +417,6 @@ private fun CalendarMonth(
                 }
             }
         }
-    }
-}
-
-// Draws the hairline under a week row, so the month reads as a ruled table instead of a grid of
-// tiles without adding vertical rules between the columns.
-private fun Modifier.calendarGridRule(color: Color, bottomRule: Boolean): Modifier = drawBehind {
-    if (bottomRule) {
-        val stroke = CalendarGridLineWidth.toPx()
-        val y = size.height - stroke / 2f
-        drawLine(color, Offset(0f, y), Offset(size.width, y), strokeWidth = stroke)
     }
 }
 
@@ -489,6 +469,7 @@ private fun CalendarDay(
                 role = Role.Button,
                 onClick = onClick,
             )
+            .padding(bottom = CalendarDayBottomInset)
             .clearAndSetSemantics {
                 contentDescription = dateLabel
                 selected = isSelected
