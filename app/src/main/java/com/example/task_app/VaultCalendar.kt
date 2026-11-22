@@ -1,8 +1,8 @@
 package com.example.task_app
 
 import androidx.compose.foundation.background
-import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -35,6 +35,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
@@ -42,8 +43,10 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.clipToBounds
+import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.draw.rotate
-import androidx.compose.ui.layout.Layout
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
@@ -56,17 +59,12 @@ import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.style.TextAlign
-import androidx.compose.ui.unit.Constraints
-import androidx.compose.ui.unit.constrainHeight
 import androidx.compose.ui.unit.dp
 import java.time.DayOfWeek
 import java.time.LocalDate
 import java.time.YearMonth
 import java.time.format.TextStyle
 import java.util.Locale
-import kotlin.math.abs
-import kotlin.math.roundToInt
-import kotlin.math.sign
 import kotlinx.coroutines.launch
 
 private const val CalendarMaxYear = 9999
@@ -74,9 +72,16 @@ private const val CalendarMonthCount = CalendarMaxYear * 12
 private const val DaysPerWeek = 7
 
 // Kept compact so the month grid stays short and leaves room for the editor above it.
-private val CalendarDayMinHeight = 42.dp
+private val CalendarDayMinHeight = 46.dp
 private val CalendarWeekdayVerticalPadding = 6.dp
-private val CalendarRowSpacing = 3.dp
+
+// The grid is a ruled table: one hairline per week row plus a vertical rule before the weekend
+// column, so the day cells themselves stay flat until a day is selected.
+private val CalendarGridLineWidth = 1.dp
+private const val CalendarGridLineAlpha = 0.4f
+
+// The selected day is a filled circle around the number instead of a tinted cell.
+private val CalendarDayNumberSize = 32.dp
 
 // The task marker sits under the day number. Every cell reserves its space so the numbers of a row
 // keep a shared baseline whether or not the day has tasks. It is a filled dot, so it stays a pixel
@@ -375,88 +380,63 @@ private fun CalendarMonth(
     onSelect: (LocalDate) -> Unit,
 ) {
     val firstDayOffset = month.atDay(1).dayOfWeek.value % DaysPerWeek
+    val dayCount = month.lengthOfMonth()
+    val weekCount = (firstDayOffset + dayCount + DaysPerWeek - 1) / DaysPerWeek
     val weekdayColor = MaterialTheme.colorScheme.onSurfaceVariant
     val weekdayStyle = MaterialTheme.typography.labelMedium
+    val lineColor = MaterialTheme.colorScheme.outlineVariant.copy(alpha = CalendarGridLineAlpha)
 
-    Layout(
-        modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp),
-        content = {
+    Column(modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp)) {
+        Row(
+            modifier = Modifier.fillMaxWidth()
+                .calendarGridRule(lineColor, bottomRule = true),
+        ) {
             for (label in calendarWeekdayLabels) {
                 Text(
                     text = label,
-                    modifier = Modifier.padding(vertical = CalendarWeekdayVerticalPadding),
+                    modifier = Modifier.weight(1f).padding(vertical = CalendarWeekdayVerticalPadding),
                     style = weekdayStyle,
                     color = weekdayColor,
                     textAlign = TextAlign.Center,
                 )
             }
-            for (day in 1..month.lengthOfMonth()) {
-                val date = month.atDay(day)
-                CalendarDay(
-                    date = date,
-                    today = date == today,
-                    hasTasks = date in taskDates,
-                    isSelected = date == selectedDate,
-                    enabled = daysEnabled,
-                    onClick = { onSelect(date) },
-                )
-            }
-        },
-    ) { measurables, constraints ->
-        val width = constraints.maxWidth
-        val rowSpacing = CalendarRowSpacing.roundToPx()
-        val columnSpacing = minOf(rowSpacing, width / (DaysPerWeek - 1))
-        val cellsWidth = width - columnSpacing * (DaysPerWeek - 1)
-        val columnWidth = (cellsWidth.toFloat() / DaysPerWeek).roundToInt()
-        val remainder = cellsWidth - columnWidth * DaysPerWeek
-        val columnWidths = IntArray(DaysPerWeek)
-        val columnOffsets = IntArray(DaysPerWeek)
-        for (column in 0 until DaysPerWeek) {
-            // Distribute rounding pixels as equal-weight Row children do.
-            columnWidths[column] = columnWidth + if (column < abs(remainder)) remainder.sign else 0
-            if (column > 0) {
-                columnOffsets[column] =
-                    columnOffsets[column - 1] + columnWidths[column - 1] + columnSpacing
-            }
         }
-
-        // The weekday header occupies the first row. The first date can start later in its week.
-        fun slotFor(index: Int) = if (index < DaysPerWeek) index else index + firstDayOffset
-
-        val rowOffsets = IntArray(slotFor(measurables.lastIndex) / DaysPerWeek + 1)
-        var currentRow = 0
-        var rowHeight = 0
-        var remainingHeight = constraints.maxHeight
-        val placeables = measurables.mapIndexed { index, measurable ->
-            val slot = slotFor(index)
-            val row = slot / DaysPerWeek
-            if (row != currentRow) {
-                rowOffsets[row] = (rowOffsets[currentRow] + rowHeight + rowSpacing)
-                    .coerceAtMost(constraints.maxHeight)
-                if (constraints.hasBoundedHeight) {
-                    remainingHeight = constraints.maxHeight - rowOffsets[row]
-                }
-                currentRow = row
-                rowHeight = 0
-            }
-            val cellWidth = columnWidths[slot % DaysPerWeek]
-            val placeable = measurable.measure(
-                Constraints(
-                    minWidth = cellWidth,
-                    maxWidth = cellWidth,
-                    maxHeight = remainingHeight,
+        for (week in 0 until weekCount) {
+            Row(
+                modifier = Modifier.fillMaxWidth().calendarGridRule(
+                    color = lineColor,
+                    // The month ends without a rule, so the grid does not look boxed in.
+                    bottomRule = week < weekCount - 1,
                 ),
-            )
-            rowHeight = maxOf(rowHeight, placeable.height)
-            placeable
-        }
-        val height = constraints.constrainHeight(rowOffsets[currentRow] + rowHeight)
-        layout(width, height) {
-            placeables.forEachIndexed { index, placeable ->
-                val slot = slotFor(index)
-                placeable.placeRelative(columnOffsets[slot % DaysPerWeek], rowOffsets[slot / DaysPerWeek])
+            ) {
+                for (column in 0 until DaysPerWeek) {
+                    val day = week * DaysPerWeek + column - firstDayOffset + 1
+                    Box(Modifier.weight(1f).heightIn(min = CalendarDayMinHeight)) {
+                        if (day in 1..dayCount) {
+                            val date = month.atDay(day)
+                            CalendarDay(
+                                date = date,
+                                today = date == today,
+                                hasTasks = date in taskDates,
+                                isSelected = date == selectedDate,
+                                enabled = daysEnabled,
+                                onClick = { onSelect(date) },
+                            )
+                        }
+                    }
+                }
             }
         }
+    }
+}
+
+// Draws the hairline under a week row, so the month reads as a ruled table instead of a grid of
+// tiles without adding vertical rules between the columns.
+private fun Modifier.calendarGridRule(color: Color, bottomRule: Boolean): Modifier = drawBehind {
+    if (bottomRule) {
+        val stroke = CalendarGridLineWidth.toPx()
+        val y = size.height - stroke / 2f
+        drawLine(color, Offset(0f, y), Offset(size.width, y), strokeWidth = stroke)
     }
 }
 
@@ -471,60 +451,70 @@ private fun CalendarDay(
 ) {
     val colors = MaterialTheme.colorScheme
     val shape = MaterialTheme.shapes.medium
+    // Suppresses the ripple as well as the state layer it leaves behind, so a tap shows nothing but
+    // the selected circle moving to the tapped day.
+    val interactionSource = remember { MutableInteractionSource() }
     val todayLabel = if (today) stringResource(R.string.vault_calendar_today) else null
     val tasksLabel = if (hasTasks) stringResource(R.string.vault_calendar_has_tasks) else null
     val dateLabel = calendarDateLabel(date)
     val stateLabels = listOfNotNull(todayLabel, tasksLabel)
-    val todayBorder = when {
-        today && isSelected -> Modifier
-            .padding(3.dp)
-            .border(2.dp, colors.onPrimary, MaterialTheme.shapes.small)
-        today -> Modifier.border(2.dp, colors.primary, shape)
-        else -> Modifier
-    }
-    val containerColor = if (isSelected) colors.primary else colors.surface
-    val contentColor = when {
-        isSelected -> colors.onPrimary
-        today -> colors.primary
-        else -> colors.onSurfaceVariant
-    }
-    // The marker under the day number is a filled dot in the same color as the day number, so it
-    // follows the selected/today emphasis of the cell.
-    val taskMarker = if (hasTasks) {
-        Modifier.clip(CircleShape).background(contentColor)
+    // Only the selected day is filled, and it is a circle around the number rather than the whole
+    // cell, so the ruled grid lines stay visible while a day is highlighted.
+    val selection = if (isSelected) {
+        Modifier.clip(CircleShape).background(colors.primary)
     } else {
         Modifier
     }
-    Box(
+    val contentColor = when {
+        isSelected -> colors.onPrimary
+        today -> colors.primary
+        else -> colors.onSurface
+    }
+    // The marker under the day number is a filled dot in the same color as the day number, so it
+    // follows the selected/today emphasis of the cell. A selected day draws it outside the circle.
+    val taskMarker = if (hasTasks) {
+        Modifier.clip(CircleShape).background(if (isSelected) colors.primary else contentColor)
+    } else {
+        Modifier
+    }
+    Column(
         modifier = Modifier
+            .fillMaxWidth()
             .heightIn(min = CalendarDayMinHeight)
             .clip(shape)
-            .background(containerColor)
-            .clickable(enabled = enabled, role = Role.Button, onClick = onClick)
+            .clickable(
+                interactionSource = interactionSource,
+                indication = null,
+                enabled = enabled,
+                role = Role.Button,
+                onClick = onClick,
+            )
             .clearAndSetSemantics {
                 contentDescription = dateLabel
                 selected = isSelected
                 if (stateLabels.isNotEmpty()) stateDescription = stateLabels.joinToString("、")
-            }
-            .then(todayBorder),
-        contentAlignment = Alignment.Center,
+            },
+        horizontalAlignment = Alignment.CenterHorizontally,
+        verticalArrangement = Arrangement.Center,
     ) {
-        Column(horizontalAlignment = Alignment.CenterHorizontally) {
+        Box(
+            modifier = Modifier.size(CalendarDayNumberSize).then(selection),
+            contentAlignment = Alignment.Center,
+        ) {
             Text(
                 text = date.dayOfMonth.toString(),
-                modifier = Modifier.fillMaxWidth(),
                 color = contentColor,
                 style = MaterialTheme.typography.bodyLarge,
-                fontWeight = if (today) FontWeight.ExtraBold else FontWeight.Medium,
+                fontWeight = if (today) FontWeight.Bold else FontWeight.Normal,
                 textAlign = TextAlign.Center,
             )
-            Box(
-                modifier = Modifier
-                    .padding(top = CalendarTaskMarkerGap)
-                    .size(CalendarTaskMarkerSize)
-                    .then(taskMarker),
-            )
         }
+        Box(
+            modifier = Modifier
+                .padding(top = CalendarTaskMarkerGap)
+                .size(CalendarTaskMarkerSize)
+                .then(taskMarker),
+        )
     }
 }
 
