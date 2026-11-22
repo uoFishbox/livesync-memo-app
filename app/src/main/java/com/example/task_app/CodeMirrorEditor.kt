@@ -49,6 +49,16 @@ private const val EDITOR_FOCUS_TIMEOUT_MS = 500L
 
 internal data class EditorDocument(val path: String, val reset: Int)
 
+/** Shares one automatic keyboard request across editor instances in the same activity. */
+internal class StartupEditorFocus(pending: Boolean) {
+    var pending = pending
+        private set
+
+    fun cancel() {
+        pending = false
+    }
+}
+
 /**
  * What a day without a note offers: the editor area creates the note, and the toolbar creates it
  * with the tapped item already in it.
@@ -65,6 +75,7 @@ internal fun CodeMirrorEditor(
     edit: NoteEdit?,
     savedNote: Note?,
     onEdit: (Note?, String, String) -> Unit,
+    startupEditorFocus: StartupEditorFocus,
     modifier: Modifier = Modifier,
     // Replaces the editor and its toolbar, e.g. for a conflicting or a removed note.
     hidden: Boolean,
@@ -91,6 +102,7 @@ internal fun CodeMirrorEditor(
                 NoteEditorWebView(
                     context = context,
                     dark = dark,
+                    startupEditorFocus = startupEditorFocus,
                     onEdit = { source, path, body -> currentOnEdit(source, path, body) },
                     onDocumentReady = { readyDocument = it },
                     onFailure = { failed = true },
@@ -175,6 +187,7 @@ private fun EditorCommand(
 private class NoteEditorWebView(
     context: Context,
     private val dark: Boolean,
+    private val startupEditorFocus: StartupEditorFocus,
     private val onEdit: (Note?, String, String) -> Unit,
     private val onDocumentReady: (EditorDocument?) -> Unit,
     private val onFailure: () -> Unit,
@@ -208,9 +221,6 @@ private class NoteEditorWebView(
     private var lastSave: Note? = null
     private var saved: Note? = null
     private var hidden = false
-    private var hasAutoFocused = false
-    // Set while the selected day has no note, so the note replacing it opens ready to type.
-    private var focusNextDocument = false
     private var focusAttempt: FocusAttempt? = null
 
     init {
@@ -281,8 +291,6 @@ private class NoteEditorWebView(
     ) {
         // The note of the previous day never stays behind while the selected day has none.
         this.hidden = hidden || noNote
-        // Whatever replaces an empty day is the note the user just asked for, so it takes the focus.
-        if (noNote) focusNextDocument = true
         if (this.hidden || requestedDocument != document) focusAttempt = null
         if (requestedDocument != document) {
             onDocumentReady(null)
@@ -326,7 +334,7 @@ private class NoteEditorWebView(
 
     private fun focusEditor() {
         val snapshot = displayed ?: return
-        if (focusAttempt != null || (hasAutoFocused && !focusNextDocument) ||
+        if (focusAttempt != null || !startupEditorFocus.pending ||
             !isCurrentEditor(snapshot) || !hasWindowFocus()
         ) return
 
@@ -337,7 +345,7 @@ private class NoteEditorWebView(
 
     private fun advanceFocus(attempt: FocusAttempt, domFocused: Boolean = false) {
         if (focusAttempt !== attempt) return
-        if (!isCurrentEditor(attempt.snapshot) || !hasWindowFocus()) {
+        if (!startupEditorFocus.pending || !isCurrentEditor(attempt.snapshot) || !hasWindowFocus()) {
             focusAttempt = null
             return
         }
@@ -352,8 +360,7 @@ private class NoteEditorWebView(
             if (keyboard != null && keyboard.isActive(this) && keyboard.isAcceptingText &&
                 keyboard.showSoftInput(this, 0)
             ) {
-                hasAutoFocused = true
-                focusNextDocument = false
+                startupEditorFocus.cancel()
                 focusAttempt = null
                 return
             }

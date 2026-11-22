@@ -43,6 +43,7 @@ class MainActivity : ComponentActivity() {
         val debug = applicationInfo.flags and ApplicationInfo.FLAG_DEBUGGABLE != 0
         var loggedReachable = false
         var loggedSynced = false
+        val startupEditorFocus = StartupEditorFocus(pending = savedInstanceState == null)
         enableEdgeToEdge()
         setContent {
             TaskappTheme {
@@ -52,7 +53,7 @@ class MainActivity : ComponentActivity() {
                     model.loading -> VaultLoadingScreen(model.error)
                     connection == null || model.endpointSettings -> VaultSettingsScreen(model)
                     else -> key(connection.scope, connection.directory) {
-                        VaultScreen(model, connection, lifecycle, screenState, onExit = ::finish) { status ->
+                        VaultScreen(model, connection, lifecycle, screenState, startupEditorFocus, onExit = ::finish) { status ->
                             if (debug && (status == RemoteSyncStatus.Listing || status == RemoteSyncStatus.Current)) {
                                 val elapsed = SystemClock.elapsedRealtime() - startedAt
                                 if (!loggedReachable) {
@@ -80,6 +81,7 @@ private fun VaultScreen(
     connection: VaultConnection,
     lifecycle: Lifecycle,
     screenState: SaveableStateHolder,
+    startupEditorFocus: StartupEditorFocus,
     onExit: () -> Unit,
     onStatus: (RemoteSyncStatus) -> Unit,
 ) {
@@ -150,13 +152,23 @@ private fun VaultScreen(
                     loading = editorNote?.loading == true,
                     model = model,
                     newNote = newNote,
+                    startupEditorFocus = startupEditorFocus,
                 )
             },
-            onLeave = model::leaveEditor,
+            onLeave = { onSaved, onFailure ->
+                startupEditorFocus.cancel()
+                model.leaveEditor(onSaved, onFailure)
+            },
             onDiscard = model::discardEdit,
             onExit = onExit,
-            onCreate = model::createDailyNote,
-            onCreateItem = model::createDailyNoteWithItem,
+            onCreate = { date ->
+                startupEditorFocus.cancel()
+                model.createDailyNote(date)
+            },
+            onCreateItem = { date, task ->
+                startupEditorFocus.cancel()
+                model.createDailyNoteWithItem(date, task)
+            },
             onSettings = { model.showSettings(true) },
             onCompleteTask = model::completeTask,
         )
