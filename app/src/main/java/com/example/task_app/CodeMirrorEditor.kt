@@ -24,7 +24,8 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.viewinterop.AndroidView
 import org.json.JSONObject
 
-private const val EDITOR_ORIGIN = "https://appassets.androidplatform.net/editor/"
+private const val EDITOR_HOST = "appassets.androidplatform.net"
+private const val EDITOR_ORIGIN = "https://$EDITOR_HOST/editor/"
 private const val EDITOR_PAGE = EDITOR_ORIGIN + "index.html"
 private const val EDITOR_BRIDGE = "NativeNoteEditor"
 private const val EDITOR_READY_TIMEOUT_MS = 10_000L
@@ -106,12 +107,19 @@ private class NoteEditorWebView(
         webViewClient = object : WebViewClient() {
             override fun shouldOverrideUrlLoading(view: WebView, request: WebResourceRequest) = true
 
-            override fun shouldInterceptRequest(view: WebView, request: WebResourceRequest): WebResourceResponse {
-                val (asset, type) = when (request.url.toString()) {
+            override fun shouldInterceptRequest(view: WebView, request: WebResourceRequest): WebResourceResponse? {
+                val url = request.url
+                val (asset, type) = when (url.toString()) {
                     EDITOR_PAGE -> "editor/index.html" to "text/html"
                     EDITOR_ORIGIN + "editor.js" -> "editor/editor.js" to "application/javascript"
                     EDITOR_ORIGIN + "editor.css" -> "editor/editor.css" to "text/css"
-                    else -> return WebResourceResponse("text/plain", "UTF-8", 403, "Forbidden", emptyMap(), null)
+                    else -> {
+                        // The editor's CSP permits only images to load from external origins.
+                        if (!request.isForMainFrame && request.method == "GET" &&
+                            url.scheme == "https" && url.host != EDITOR_HOST
+                        ) return null
+                        return WebResourceResponse("text/plain", "UTF-8", 403, "Forbidden", emptyMap(), null)
+                    }
                 }
                 return WebResourceResponse(type, "UTF-8", context.assets.open(asset))
             }

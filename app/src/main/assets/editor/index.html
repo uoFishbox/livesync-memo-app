@@ -3,17 +3,28 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self' 'unsafe-inline'; font-src data:; form-action 'none'; base-uri 'none'">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self' 'unsafe-inline'; font-src data:; img-src https:; form-action 'none'; base-uri 'none'">
+  <meta name="referrer" content="no-referrer">
   <title>Markdown</title>
   <link rel="stylesheet" href="editor.css">
   <style>
     main {
       position: fixed;
       inset: 0;
-      /* Rich Markdown defines its own syntax and callout colors. */
-      filter: grayscale(1);
     }
     :root {
+      /* Use neutral UI colors while preserving the original colors of embedded images. */
+      --ui-color-neutral-50: oklch(98.4% 0 0);
+      --ui-color-neutral-100: oklch(96.8% 0 0);
+      --ui-color-neutral-200: oklch(92.9% 0 0);
+      --ui-color-neutral-300: oklch(86.9% 0 0);
+      --ui-color-neutral-400: oklch(70.4% 0 0);
+      --ui-color-neutral-500: oklch(55.4% 0 0);
+      --ui-color-neutral-600: oklch(44.6% 0 0);
+      --ui-color-neutral-700: oklch(37.2% 0 0);
+      --ui-color-neutral-800: oklch(27.9% 0 0);
+      --ui-color-neutral-900: oklch(20.8% 0 0);
+      --ui-color-neutral-950: oklch(12.9% 0 0);
       --ui-primary: #242424;
       --editor-background: #ffffff;
       --editor-foreground: #1a1a1a;
@@ -27,6 +38,11 @@
       --editor-foreground: #f0f0f0;
       --editor-muted: #bdbdbd;
       --editor-code-accent: #dddddd;
+    }
+    .cm-rich-editor .cm-image-embed > img {
+      display: block;
+      width: 100%;
+      height: auto;
     }
     .cm-rich-editor {
       --ui-info: var(--ui-primary);
