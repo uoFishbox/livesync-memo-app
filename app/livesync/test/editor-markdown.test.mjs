@@ -10,7 +10,7 @@ const { outputFiles } = await build({
         contents: `
             export { EditorState } from '@codemirror/state'
             export { syntaxTree } from '@codemirror/language'
-            export { deleteListMarker, listItemTransaction } from './editor-list.mjs'
+            export { deleteListMarker, toggleListItem } from './editor-list.mjs'
             export { insertListNewline, wysiwyg } from '@type32/codemirror-rich-obsidian-editor'
         `,
     },
@@ -19,7 +19,7 @@ const { outputFiles } = await build({
     format: 'esm',
     plugins: [editorMarkdown()],
 })
-const { EditorState, syntaxTree, insertListNewline, deleteListMarker, listItemTransaction, wysiwyg } =
+const { EditorState, syntaxTree, insertListNewline, deleteListMarker, toggleListItem, wysiwyg } =
     await import(`data:text/javascript;base64,${Buffer.from(outputFiles[0].text).toString('base64')}`)
 
 function editorState(doc) {
@@ -76,26 +76,48 @@ test('populated lists and other Markdown constructs keep their behavior', () => 
     assert.deepEqual(listMarks(editorState('---\n\n```\n- item\n```')), [])
 })
 
-test('toolbar adds a rendered task or list marker and moves the caret after it', () => {
+test('toolbar toggles a marker on and off on an empty or populated line', () => {
     for (const [task, marker] of [[true, '- [ ] '], [false, '- ']]) {
-        const before = editorState('')
-        const after = before.update(listItemTransaction(before, task)).state
-        assert.equal(after.doc.toString(), marker)
-        assert.equal(after.selection.main.head, marker.length)
-        assert.deepEqual(listMarks(after), ['-'])
+        for (const text of ['', 'item']) {
+            const before = editorState(text)
+            const enabled = before.update(toggleListItem(before, task)).state
+            assert.equal(enabled.doc.toString(), marker + text)
+            assert.equal(enabled.selection.main.head, marker.length + text.length)
+            assert.deepEqual(listMarks(enabled), ['-'])
+            const disabled = enabled.update(toggleListItem(enabled, task)).state
+            assert.equal(disabled.doc.toString(), text)
+            assert.equal(disabled.selection.main.head, text.length)
+        }
     }
 })
 
-test('toolbar uses a blank line or adds a sibling without replacing selected text', () => {
-    const blank = editorState('- parent\n  ')
-    const task = blank.update(listItemTransaction(blank, true)).state
-    assert.equal(task.doc.toString(), '- parent\n  - [ ] ')
+test('toolbar switches between list and task without changing the body', () => {
+    for (const [doc, task, expected] of [
+        ['- item', true, '- [ ] item'],
+        ['* item', true, '- [ ] item'],
+        ['1. item', false, 'item'],
+        ['- [x] item', true, 'item'],
+        ['- [X] item', false, '- item'],
+        ['- [ ] item', false, '- item'],
+    ]) {
+        const before = editorState(doc)
+        assert.equal(before.update(toggleListItem(before, task)).state.doc.toString(), expected)
+    }
+})
 
-    const doc = '- parent\n  - child\nafter'
-    const selected = editorState(doc).update({ selection: { anchor: 13, head: 16 } }).state
-    const inserted = selected.update(listItemTransaction(selected, false)).state
-    assert.equal(inserted.doc.toString(), '- parent\n  - child\n  - \nafter')
-    assert.equal(inserted.selection.main.head, '- parent\n  - child\n  - '.length)
+test('toolbar keeps indentation, quotes, selection and neighboring lines', () => {
+    const prefix = '> - parent\n>   '
+    const doc = prefix + '- child\n>   - sibling'
+    const anchor = (prefix + '- ').length
+    const before = editorState(doc).update({ selection: { anchor, head: anchor + 'child'.length } }).state
+    const after = before.update(toggleListItem(before, true)).state
+    assert.equal(after.doc.toString(), prefix + '- [ ] child\n>   - sibling')
+    assert.equal(after.sliceDoc(after.selection.main.from, after.selection.main.to), 'child')
+})
+
+test('toolbar leaves a line inside a code fence alone', () => {
+    const state = editorState('```\n- item\n```').update({ selection: { anchor: 10 } }).state
+    assert.equal(toggleListItem(state, true), null)
 })
 
 test('Backspace removes an entire empty task or list marker', () => {

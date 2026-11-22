@@ -62,8 +62,8 @@
     <string name="vault_autosave_error">変更を端末に自動保存できませんでした。</string>
     <string name="vault_note_size_error">ノートは UTF-8 で 256 KiB まで保存できます。</string>
     <string name="vault_editor_load_error">ノートエディタを読み込めませんでした。</string>
-    <string name="vault_editor_add_task">タスク追加</string>
-    <string name="vault_editor_add_list">リスト追加</string>
+    <string name="vault_editor_toggle_task">タスク形式を切り替え</string>
+    <string name="vault_editor_toggle_list">箇条書き形式を切り替え</string>
     <string name="vault_save">保存</string>
     <string name="vault_saving">保存中</string>
     <string name="vault_retry">再送</string>

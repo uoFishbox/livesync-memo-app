@@ -85,16 +85,16 @@ internal fun CodeMirrorEditor(
             val enabled = readyDocument == document
             HorizontalDivider()
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                IconButton(onClick = { editor?.insertItem(document, task = true) }, enabled = enabled) {
+                IconButton(onClick = { editor?.toggleItem(document, task = true) }, enabled = enabled) {
                     Icon(
                         painter = painterResource(R.drawable.ic_vault_editor_add_task),
-                        contentDescription = stringResource(R.string.vault_editor_add_task),
+                        contentDescription = stringResource(R.string.vault_editor_toggle_task),
                     )
                 }
-                IconButton(onClick = { editor?.insertItem(document, task = false) }, enabled = enabled) {
+                IconButton(onClick = { editor?.toggleItem(document, task = false) }, enabled = enabled) {
                     Icon(
                         painter = painterResource(R.drawable.ic_vault_editor_add_list),
-                        contentDescription = stringResource(R.string.vault_editor_add_list),
+                        contentDescription = stringResource(R.string.vault_editor_toggle_list),
                     )
                 }
             }
@@ -243,7 +243,7 @@ private class NoteEditorWebView(
         evaluateJavascript("NoteEditor.focus()") { showKeyboard() }
     }
 
-    fun insertItem(document: EditorDocument, task: Boolean) {
+    fun toggleItem(document: EditorDocument, task: Boolean) {
         val snapshot = displayed ?: return
         if (released || hidden || pageState != PageState.Ready ||
             snapshot.document != document || requestedDocument != document ||
@@ -251,7 +251,7 @@ private class NoteEditorWebView(
         ) return
 
         requestFocus()
-        evaluateJavascript("NoteEditor.insertItem(${snapshot.session},$task)") { showKeyboard() }
+        evaluateJavascript("NoteEditor.toggleItem(${snapshot.session},$task)") { showKeyboard() }
     }
 
     private fun showKeyboard() {

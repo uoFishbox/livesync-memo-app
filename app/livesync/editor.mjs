@@ -1,7 +1,7 @@
 import { EditorState } from '@codemirror/state'
 import { EditorView, minimalSetup } from 'codemirror'
 import { wysiwyg } from '@type32/codemirror-rich-obsidian-editor'
-import { listEditing, listItemTransaction } from './editor-list.mjs'
+import { listEditing, toggleListItem } from './editor-list.mjs'
 import 'katex/dist/katex.min.css'
 import '@type32/codemirror-rich-obsidian-editor/editor.css'
 
@@ -66,9 +66,10 @@ window.NoteEditor = {
     focus() {
         if (view) view.focus()
     },
-    insertItem(session, task) {
+    toggleItem(session, task) {
         if (displayedSession !== session) return
-        view.dispatch(listItemTransaction(view.state, task))
+        const transaction = toggleListItem(view.state, task)
+        if (transaction) view.dispatch(transaction)
         view.focus()
     },
     sync(id, session, storedBody, editedBody, savedBody, dark) {

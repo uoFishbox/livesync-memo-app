@@ -30,15 +30,33 @@ export function deleteListMarker(view) {
 
 export const listEditing = Prec.high(keymap.of([{ key: 'Backspace', run: deleteListMarker }]))
 
-export function listItemTransaction(state, task) {
-    const line = state.doc.lineAt(state.selection.main.head)
-    const indent = line.text.match(/^[ \t]*/)[0]
-    const marker = task ? taskMarker : listMarker
-    const insert = line.text === indent ? marker : '\n' + indent + marker
+const literalBlocks = new Set(['FencedCode', 'CodeBlock', 'YAMLFrontMatter', 'TexBlock', 'HTMLBlock', 'CommentBlock'])
 
+export function toggleListItem(state, task) {
+    if (state.readOnly) return null
+
+    const line = state.doc.lineAt(state.selection.main.head)
+    const prefix = line.text.match(/^(?: {0,3}> ?)*[ \t]*/)[0]
+    const from = line.from + prefix.length
+    const tree = syntaxTree(state)
+    const mark = tree.resolve(from, 1)
+    for (let node = mark; node; node = node.parent) {
+        if (literalBlocks.has(node.name)) return null
+    }
+
+    let to = from
+    let insert = task ? taskMarker : listMarker
+    if (mark.name === 'ListMark' && mark.from === from) {
+        const spacing = state.sliceDoc(mark.to, line.to).match(/^[ \t]*/)[0]
+        const checkbox = state.sliceDoc(mark.to + spacing.length, line.to).match(/^\[.\](?:[ \t]+|$)/u)
+        to = mark.to + spacing.length + (checkbox?.[0].length ?? 0)
+        if (task === Boolean(checkbox)) insert = ''
+    }
+
+    const changes = state.changes({ from, to, insert })
     return {
-        changes: { from: line.to, insert },
-        selection: { anchor: line.to + insert.length },
+        changes,
+        selection: state.selection.map(changes, 1),
         scrollIntoView: true,
         userEvent: 'input',
     }
