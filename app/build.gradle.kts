@@ -26,6 +26,7 @@ android {
                 enable = false
                 packageScope = setOf("androidx.**", "kotlin.**", "kotlinx.**")
             }
+            signingConfig = signingConfigs.getByName("debug")
         }
     }
     compileOptions {
