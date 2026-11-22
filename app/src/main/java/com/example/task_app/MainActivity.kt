@@ -206,7 +206,7 @@ private fun VaultScreen(
             busy = model.busy,
             error = model.error,
             editedPath = model.edit?.path,
-            editor = { path, reset, newNote, taskToReveal ->
+            editor = { path, reset, newNote, taskToReveal, toolbarSwipeModifier ->
                 val editorNote = if (path == null) null else key(path) {
                     observeVaultNote(model, connection, path, lifecycle)
                 }
@@ -220,6 +220,7 @@ private fun VaultScreen(
                     taskToReveal = taskToReveal,
                     editorFocus = editorFocus,
                     editorInput = editorInput,
+                    toolbarSwipeModifier = toolbarSwipeModifier,
                 )
             },
             onLeave = { onSaved, onFailure ->

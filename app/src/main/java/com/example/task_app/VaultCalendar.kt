@@ -1,5 +1,6 @@
 package com.example.task_app
 
+
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
@@ -11,6 +12,8 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.lazy.LazyRow
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.rememberLazyGridState
@@ -32,6 +35,7 @@ import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
@@ -67,6 +71,8 @@ import kotlinx.coroutines.launch
 private const val CalendarMaxYear = 9999
 private const val CalendarMonthCount = CalendarMaxYear * 12
 private const val DaysPerWeek = 7
+private val firstCalendarDay = LocalDate.of(1, 1, 1).toEpochDay()
+private val lastCalendarDay = LocalDate.of(CalendarMaxYear, 12, 31).toEpochDay()
 
 // Kept compact so the month grid stays short and leaves room for the editor above it.
 private val CalendarDayMinHeight = 46.dp
@@ -97,33 +103,70 @@ internal fun VaultCalendar(
     selectedDate: LocalDate,
     today: LocalDate,
     busy: Boolean,
-    modifier: Modifier,
+    compact: Boolean,
+    active: Boolean,
     onSelect: (LocalDate) -> Unit,
 ) {
-    val pagerState = rememberPagerState(
-        initialPage = calendarPageFor(selectedDate.year, selectedDate.monthValue),
-    ) { CalendarMonthCount }
-    Column(modifier) {
-        CalendarMonthHeader(
-            pagerState = pagerState,
-            busy = busy,
-            today = today,
-            onGoToToday = { onSelect(today) },
-        )
-        HorizontalPager(
-            state = pagerState,
-            modifier = Modifier.fillMaxWidth().verticalScroll(rememberScrollState()),
-            userScrollEnabled = !busy,
-        ) { monthPage ->
-            CalendarMonth(
-                month = calendarMonthAt(monthPage),
+    val interactive = !busy && active
+    if (compact) {
+        val selectedIndex = (selectedDate.toEpochDay() - firstCalendarDay).toInt()
+        val stripState = rememberLazyListState(initialFirstVisibleItemIndex = selectedIndex)
+        LaunchedEffect(selectedDate, active) {
+            if (active) stripState.animateScrollToItem(selectedIndex) else stripState.scrollToItem(selectedIndex)
+        }
+        LazyRow(
+            state = stripState,
+            modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp),
+            userScrollEnabled = interactive,
+        ) {
+            // Three empty slots at either end allow even the first and last dates to be centered.
+            items((lastCalendarDay - firstCalendarDay).toInt() + DaysPerWeek) { index ->
+                val epochDay = firstCalendarDay + index - DaysPerWeek / 2
+                Box(Modifier.fillParentMaxWidth(1f / DaysPerWeek)) {
+                    if (epochDay in firstCalendarDay..lastCalendarDay) {
+                        val date = LocalDate.ofEpochDay(epochDay)
+                        CalendarDay(
+                            date = date,
+                            today = date == today,
+                            hasTasks = date in taskDates,
+                            isSelected = date == selectedDate,
+                            enabled = interactive,
+                            showWeekday = true,
+                            onClick = { onSelect(date) },
+                        )
+                    }
+                }
+            }
+        }
+    } else {
+        val pagerState = rememberPagerState(
+            initialPage = calendarPageFor(selectedDate.year, selectedDate.monthValue),
+        ) { CalendarMonthCount }
+        LaunchedEffect(selectedDate, active) {
+            if (!active) pagerState.scrollToPage(calendarPageFor(selectedDate.year, selectedDate.monthValue))
+        }
+        Column {
+            CalendarMonthHeader(
+                pagerState = pagerState,
+                busy = !interactive,
                 today = today,
-                taskDates = taskDates,
-                selectedDate = selectedDate,
-                daysEnabled = !busy,
-            ) { date ->
-                if (!pagerState.isScrollInProgress && pagerState.settledPage == monthPage) {
-                    onSelect(date)
+                onGoToToday = { onSelect(today) },
+            )
+            HorizontalPager(
+                state = pagerState,
+                modifier = Modifier.fillMaxWidth().verticalScroll(rememberScrollState()),
+                userScrollEnabled = interactive,
+            ) { monthPage ->
+                CalendarMonth(
+                    month = calendarMonthAt(monthPage),
+                    today = today,
+                    taskDates = taskDates,
+                    selectedDate = selectedDate,
+                    daysEnabled = interactive,
+                ) { date ->
+                    if (!pagerState.isScrollInProgress && pagerState.settledPage == monthPage) {
+                        onSelect(date)
+                    }
                 }
             }
         }
@@ -427,6 +470,7 @@ private fun CalendarDay(
     hasTasks: Boolean,
     isSelected: Boolean,
     enabled: Boolean,
+    showWeekday: Boolean = false,
     onClick: () -> Unit,
 ) {
     val colors = MaterialTheme.colorScheme
@@ -478,6 +522,13 @@ private fun CalendarDay(
         horizontalAlignment = Alignment.CenterHorizontally,
         verticalArrangement = Arrangement.Center,
     ) {
+        if (showWeekday) {
+            Text(
+                text = date.dayOfWeek.getDisplayName(TextStyle.SHORT, Locale.JAPANESE),
+                style = MaterialTheme.typography.labelMedium,
+                color = colors.onSurfaceVariant.copy(alpha = CalendarWeekdayLabelAlpha),
+            )
+        }
         Box(
             modifier = Modifier.size(CalendarDayNumberSize).then(selection),
             contentAlignment = Alignment.Center,

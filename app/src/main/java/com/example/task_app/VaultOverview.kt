@@ -71,7 +71,13 @@ internal fun VaultOverview(
     busy: Boolean,
     error: String?,
     editedPath: String?,
-    editor: @Composable (path: String?, reset: Int, newNote: NewNoteActions?, taskToReveal: TaskLocation?) -> Unit,
+    editor: @Composable (
+        path: String?,
+        reset: Int,
+        newNote: NewNoteActions?,
+        taskToReveal: TaskLocation?,
+        toolbarSwipeModifier: Modifier,
+    ) -> Unit,
     onLeave: (onSaved: () -> Unit, onFailure: () -> Unit) -> Unit,
     onDiscard: () -> Unit,
     onExit: () -> Unit,
@@ -94,7 +100,7 @@ internal fun VaultOverview(
     }
     var afterDiscard by remember { mutableStateOf<(() -> Unit)?>(null) }
     var editorReset by remember { mutableIntStateOf(0) }
-    var timelineVisible by rememberSaveable { mutableStateOf(false) }
+    var calendarMode by rememberSaveable { mutableStateOf(VaultCalendarMode.Month) }
     var openingTimeline by remember { mutableStateOf(false) }
     val focusManager = LocalFocusManager.current
     val keyboard = LocalSoftwareKeyboardController.current
@@ -107,7 +113,7 @@ internal fun VaultOverview(
         leaveNote {
             task.path.dailyNoteDate()?.let { selectedDay = it.toEpochDay() }
             selectedPath = task.path
-            timelineVisible = false
+            if (calendarMode == VaultCalendarMode.Timeline) calendarMode = VaultCalendarMode.Month
             taskToReveal = task
             onOpened()
         }
@@ -115,16 +121,16 @@ internal fun VaultOverview(
 
     fun createItem(task: Boolean) = onCreateItem(selectedDate, task)
 
-    fun setTimelineVisible(visible: Boolean) {
-        if (busy || openingTimeline || visible == timelineVisible) return
-        if (!visible) {
-            timelineVisible = false
+    fun changeCalendarMode(mode: VaultCalendarMode) {
+        if (busy || openingTimeline || mode == calendarMode) return
+        if (mode != VaultCalendarMode.Timeline) {
+            calendarMode = mode
             return
         }
         val open = {
             focusManager.clearFocus(force = true)
             keyboard?.hide()
-            timelineVisible = true
+            calendarMode = VaultCalendarMode.Timeline
         }
         openingTimeline = true
         onLeave(
@@ -140,7 +146,11 @@ internal fun VaultOverview(
     }
 
     BackHandler {
-        if (timelineVisible) setTimelineVisible(false) else leaveNote(onExit)
+        if (calendarMode == VaultCalendarMode.Timeline) {
+            changeCalendarMode(VaultCalendarMode.Month)
+        } else {
+            leaveNote(onExit)
+        }
     }
 
     VaultTaskLayout(
@@ -154,113 +164,115 @@ internal fun VaultOverview(
         onNoteRequestHandled = onNoteRequestHandled,
         onOpenTask = ::openTask,
     ) { modifier, openTasks ->
-        Column(modifier) {
-            VaultCalendarTimelineLayout(
-                modifier = Modifier.weight(1f).fillMaxWidth(),
-                timelineVisible = timelineVisible,
-                enabled = !busy && !openingTimeline,
-                waitingForSave = openingTimeline,
-                onTimelineVisibilityChange = ::setTimelineVisible,
-                editor = {
-                    BoxWithConstraints(Modifier.fillMaxSize()) {
-                        val noteListMaxHeight = minOf(160.dp, maxHeight / 2)
-                        Column(Modifier.fillMaxSize()) {
-                            Box(
-                                Modifier.weight(1f).fillMaxWidth()
-                                    .recalculateWindowInsets()
-                                    .imePadding(),
+        VaultCalendarTimelineLayout(
+            modifier = modifier,
+            mode = calendarMode,
+            enabled = !busy && !openingTimeline,
+            waitingForSave = openingTimeline,
+            onModeChange = ::changeCalendarMode,
+            editor = { toolbarSwipeModifier ->
+                BoxWithConstraints(Modifier.fillMaxSize()) {
+                    val noteListMaxHeight = minOf(160.dp, maxHeight / 2)
+                    Column(Modifier.fillMaxSize()) {
+                        Box(
+                            Modifier.weight(1f).fillMaxWidth()
+                                .recalculateWindowInsets()
+                                .imePadding(),
+                        ) {
+                            editor(
+                                path,
+                                editorReset,
+                                // A day without a note creates it from the editor area or the toolbar.
+                                if (path == null && !loadingNotes) {
+                                    NewNoteActions(
+                                        create = { onCreate(selectedDate) },
+                                        createItem = ::createItem,
+                                    )
+                                } else {
+                                    null
+                                },
+                                taskToReveal?.takeIf { it.path == path },
+                                toolbarSwipeModifier,
+                            )
+                        }
+                        if (notes.size > 1) {
+                            LazyColumn(
+                                modifier = Modifier.fillMaxWidth().heightIn(max = noteListMaxHeight)
+                                    .padding(horizontal = 16.dp),
                             ) {
-                                editor(
-                                    path,
-                                    editorReset,
-                                    // A day without a note creates it from the editor area or the toolbar.
-                                    if (path == null && !loadingNotes) {
-                                        NewNoteActions(
-                                            create = { onCreate(selectedDate) },
-                                            createItem = ::createItem,
-                                        )
-                                    } else {
-                                        null
-                                    },
-                                    taskToReveal?.takeIf { it.path == path },
-                                )
-                            }
-                            if (notes.size > 1) {
-                                LazyColumn(
-                                    modifier = Modifier.fillMaxWidth().heightIn(max = noteListMaxHeight)
-                                        .padding(horizontal = 16.dp),
-                                ) {
-                                    items(notes, key = { it.path }) { note ->
-                                        NoteRow(note, selected = note.path == path, enabled = !busy) {
-                                            if (note.path != path) leaveNote { selectedPath = note.path }
-                                        }
+                                items(notes, key = { it.path }) { note ->
+                                    NoteRow(note, selected = note.path == path, enabled = !busy) {
+                                        if (note.path != path) leaveNote { selectedPath = note.path }
                                     }
                                 }
                             }
                         }
                     }
-                },
-                calendar = { timelineGesture ->
-                    VaultCalendar(
-                        taskDates = overview?.taskDates.orEmpty(),
-                        selectedDate = selectedDate,
-                        today = today,
-                        busy = busy || openingTimeline,
-                        modifier = timelineGesture,
-                        onSelect = { date ->
-                            if (date != selectedDate || (path != null && notes.none { it.path == path })) {
-                                leaveNote {
-                                    selectedDay = date.toEpochDay()
-                                    selectedPath = null
-                                }
+                }
+            },
+            calendar = { compact ->
+                VaultCalendar(
+                    taskDates = overview?.taskDates.orEmpty(),
+                    selectedDate = selectedDate,
+                    today = today,
+                    busy = busy || openingTimeline,
+                    compact = compact,
+                    active = compact == (calendarMode == VaultCalendarMode.Compact),
+                    onSelect = { date ->
+                        if (date != selectedDate || (path != null && notes.none { it.path == path })) {
+                            leaveNote {
+                                selectedDay = date.toEpochDay()
+                                selectedPath = null
                             }
-                        },
-                    )
-                },
-                timeline = {
-                    VaultDayTimeline(
-                        date = selectedDate,
-                        notes = notes,
-                        tasks = overview?.tasks.orEmpty(),
-                        loading = loadingNotes,
-                        busy = busy,
-                        editedPath = editedPath,
-                        onCompleteTask = onCompleteTask,
-                        onOpenTask = { task -> openTask(task) },
-                    )
-                },
-            )
-            // Keep the bottom bar slim: 40dp touch targets instead of the default 48dp.
-            CompositionLocalProvider(LocalMinimumInteractiveComponentSize provides 40.dp) {
-                Row(
-                    modifier = Modifier.fillMaxWidth()
-                        .padding(start = 12.dp, end = 4.dp, top = 12.dp, bottom = 4.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
-                    IconButton(onClick = openTasks, modifier = Modifier.size(40.dp)) {
-                        Icon(
-                            painterResource(R.drawable.ic_vault_tasks),
-                            contentDescription = stringResource(R.string.vault_tasks),
-                            modifier = Modifier.size(24.dp),
-                        )
-                    }
-                    SyncSummary(
-                        directory, status, uploadStatus, readLastRemoteCheckAt, overview, Modifier.weight(1f),
-                    )
-                    IconButton(
-                        onClick = { leaveNote(onSettings) },
-                        enabled = !busy,
-                        modifier = Modifier.size(40.dp),
+                        }
+                    },
+                )
+            },
+            timeline = {
+                VaultDayTimeline(
+                    date = selectedDate,
+                    notes = notes,
+                    tasks = overview?.tasks.orEmpty(),
+                    loading = loadingNotes,
+                    busy = busy,
+                    editedPath = editedPath,
+                    onCompleteTask = onCompleteTask,
+                    onOpenTask = { task -> openTask(task) },
+                )
+            },
+            toolbar = { toolbarGesture ->
+                // Keep the bottom bar slim: 40dp touch targets instead of the default 48dp.
+                CompositionLocalProvider(LocalMinimumInteractiveComponentSize provides 40.dp) {
+                    Row(
+                        modifier = toolbarGesture.fillMaxWidth()
+                            .padding(start = 12.dp, end = 4.dp, top = 12.dp, bottom = 4.dp),
+                        verticalAlignment = Alignment.CenterVertically,
                     ) {
-                        Icon(
-                            painterResource(R.drawable.ic_vault_settings),
-                            contentDescription = stringResource(R.string.vault_sync_settings),
-                            modifier = Modifier.size(24.dp),
+                        IconButton(onClick = openTasks, modifier = Modifier.size(40.dp)) {
+                            Icon(
+                                painterResource(R.drawable.ic_vault_tasks),
+                                contentDescription = stringResource(R.string.vault_tasks),
+                                modifier = Modifier.size(24.dp),
+                            )
+                        }
+                        SyncSummary(
+                            directory, status, uploadStatus, readLastRemoteCheckAt, overview, Modifier.weight(1f),
                         )
+                        IconButton(
+                            onClick = { leaveNote(onSettings) },
+                            enabled = !busy,
+                            modifier = Modifier.size(40.dp),
+                        ) {
+                            Icon(
+                                painterResource(R.drawable.ic_vault_settings),
+                                contentDescription = stringResource(R.string.vault_sync_settings),
+                                modifier = Modifier.size(24.dp),
+                            )
+                        }
                     }
                 }
-            }
-        }
+            },
+        )
     }
     afterDiscard?.let { action ->
         AlertDialog(
@@ -568,7 +580,7 @@ private fun VaultOverviewPreviewContent(darkTheme: Boolean) {
             busy = false,
             error = null,
             editedPath = null,
-            editor = { _, _, _, _ ->
+            editor = { _, _, _, _, _ ->
                 Surface(
                     modifier = Modifier.fillMaxSize().padding(horizontal = 16.dp),
                     shape = MaterialTheme.shapes.large,

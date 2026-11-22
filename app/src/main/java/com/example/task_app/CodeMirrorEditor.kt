@@ -116,6 +116,7 @@ internal fun CodeMirrorEditor(
     editorInput: EditorInput,
     taskToReveal: TaskLocation?,
     modifier: Modifier = Modifier,
+    toolbarSwipeModifier: Modifier,
     // Replaces the editor and its toolbar, e.g. for a conflicting or a removed note.
     hidden: Boolean,
     // The selected day has no note yet: the editor area stays empty and its buttons create one.
@@ -190,7 +191,7 @@ internal fun CodeMirrorEditor(
                 LocalMinimumInteractiveComponentSize provides EDITOR_COMMAND_SIZE,
             ) {
                 Row(
-                    Modifier.fillMaxWidth(),
+                    toolbarSwipeModifier.fillMaxWidth(),
                     horizontalArrangement = Arrangement.spacedBy(EDITOR_COMMAND_GAP),
                 ) {
                     EditorCommand(

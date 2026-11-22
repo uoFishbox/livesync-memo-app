@@ -33,6 +33,7 @@ internal fun VaultEditor(
     taskToReveal: TaskLocation?,
     editorFocus: EditorFocus,
     editorInput: EditorInput,
+    toolbarSwipeModifier: Modifier,
 ) {
     val edit = model.edit?.takeIf { it.path == path }
     val hasNote = note != null || edit != null
@@ -55,6 +56,7 @@ internal fun VaultEditor(
                 taskToReveal = taskToReveal,
                 editorFocus = editorFocus,
                 editorInput = editorInput,
+                toolbarSwipeModifier = toolbarSwipeModifier,
                 modifier = Modifier.matchParentSize().clip(MaterialTheme.shapes.large),
             )
             when {
