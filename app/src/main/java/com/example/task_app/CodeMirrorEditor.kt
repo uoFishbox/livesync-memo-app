@@ -10,6 +10,8 @@ import android.webkit.WebResourceRequest
 import android.webkit.WebResourceResponse
 import android.webkit.WebView
 import android.webkit.WebViewClient
+import androidx.annotation.DrawableRes
+import androidx.annotation.StringRes
 import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
@@ -18,7 +20,11 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
+import androidx.compose.material3.IconButtonColors
+import androidx.compose.material3.IconButtonDefaults
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -41,6 +47,15 @@ private const val EDITOR_READY_TIMEOUT_MS = 10_000L
 
 internal data class EditorDocument(val path: String, val reset: Int)
 
+/**
+ * What a day without a note offers: the editor area creates the note, and the toolbar creates it
+ * with the tapped item already in it.
+ */
+internal class NewNoteActions(
+    val create: () -> Unit,
+    val createItem: (task: Boolean) -> Unit,
+)
+
 @Composable
 internal fun CodeMirrorEditor(
     document: EditorDocument?,
@@ -49,8 +64,12 @@ internal fun CodeMirrorEditor(
     savedNote: Note?,
     onEdit: (Note?, String, String) -> Unit,
     modifier: Modifier = Modifier,
-    // Hides the WebView when no note may be shown, without destroying its state.
-    hidden: Boolean = false,
+    // Replaces the editor and its toolbar, e.g. for a conflicting or a removed note.
+    hidden: Boolean,
+    // The selected day has no note yet: the editor area stays empty and its buttons create one.
+    noNote: Boolean = false,
+    // Set once the note may be created; null while the day's notes are still unknown.
+    newNote: NewNoteActions? = null,
 ) {
     val currentOnEdit by rememberUpdatedState(onEdit)
     val dark = isSystemInDarkTheme()
@@ -79,38 +98,74 @@ internal fun CodeMirrorEditor(
                 }
             },
             onRelease = NoteEditorWebView::release,
-            update = { it.show(document, note, edit, savedNote, hidden) },
+            update = { it.show(document, note, edit, savedNote, hidden, noNote) },
         )
-        if (document != null && !hidden) {
-            val enabled = readyDocument == document
-            HorizontalDivider()
-            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                IconButton(onClick = { editor?.toggleItem(document, task = true) }, enabled = enabled) {
-                    Icon(
-                        painter = painterResource(R.drawable.ic_vault_editor_add_task),
-                        contentDescription = stringResource(R.string.vault_editor_toggle_task),
-                    )
-                }
-                IconButton(onClick = { editor?.toggleItem(document, task = false) }, enabled = enabled) {
-                    Icon(
-                        painter = painterResource(R.drawable.ic_vault_editor_add_list),
-                        contentDescription = stringResource(R.string.vault_editor_toggle_list),
-                    )
-                }
-                IconButton(onClick = { editor?.changeIndent(document, increase = true) }, enabled = enabled) {
-                    Icon(
-                        painter = painterResource(R.drawable.ic_vault_editor_indent),
-                        contentDescription = stringResource(R.string.vault_editor_indent),
-                    )
-                }
-                IconButton(onClick = { editor?.changeIndent(document, increase = false) }, enabled = enabled) {
-                    Icon(
-                        painter = painterResource(R.drawable.ic_vault_editor_outdent),
-                        contentDescription = stringResource(R.string.vault_editor_outdent),
-                    )
+        if (!hidden) {
+            val ready = document != null && readyDocument == document
+            // Without a note only the task and list buttons work; the rest stays greyed out.
+            val itemEnabled = if (noNote) newNote != null else ready
+            val defaultColors = IconButtonDefaults.iconButtonColors()
+            // Otherwise keep the toolbar steady while Room loads or the WebView switches notes.
+            val colors = if (noNote) {
+                defaultColors
+            } else {
+                defaultColors.copy(disabledContentColor = defaultColors.contentColor)
+            }
+            // A day without a note creates it from the empty editor area, just above the toolbar.
+            if (newNote != null) {
+                TextButton(onClick = newNote.create) {
+                    Text(stringResource(R.string.vault_calendar_create))
                 }
             }
+            HorizontalDivider()
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                EditorCommand(
+                    icon = R.drawable.ic_vault_editor_add_task,
+                    label = R.string.vault_editor_toggle_task,
+                    enabled = itemEnabled,
+                    colors = colors,
+                    onClick = {
+                        if (newNote != null) newNote.createItem(true) else editor?.toggleItem(document, task = true)
+                    },
+                )
+                EditorCommand(
+                    icon = R.drawable.ic_vault_editor_add_list,
+                    label = R.string.vault_editor_toggle_list,
+                    enabled = itemEnabled,
+                    colors = colors,
+                    onClick = {
+                        if (newNote != null) newNote.createItem(false) else editor?.toggleItem(document, task = false)
+                    },
+                )
+                EditorCommand(
+                    icon = R.drawable.ic_vault_editor_indent,
+                    label = R.string.vault_editor_indent,
+                    enabled = ready,
+                    colors = colors,
+                    onClick = { editor?.changeIndent(document, increase = true) },
+                )
+                EditorCommand(
+                    icon = R.drawable.ic_vault_editor_outdent,
+                    label = R.string.vault_editor_outdent,
+                    enabled = ready,
+                    colors = colors,
+                    onClick = { editor?.changeIndent(document, increase = false) },
+                )
+            }
         }
+    }
+}
+
+@Composable
+private fun EditorCommand(
+    @DrawableRes icon: Int,
+    @StringRes label: Int,
+    enabled: Boolean,
+    colors: IconButtonColors,
+    onClick: () -> Unit,
+) {
+    IconButton(onClick = onClick, enabled = enabled, colors = colors) {
+        Icon(painter = painterResource(icon), contentDescription = stringResource(label))
     }
 }
 
@@ -148,6 +203,8 @@ private class NoteEditorWebView(
     private var saved: Note? = null
     private var hidden = false
     private var focusedEditor = false
+    // Set while the selected day has no note, so the note replacing it opens ready to type.
+    private var focusNextDocument = false
 
     init {
         visibility = INVISIBLE
@@ -198,8 +255,18 @@ private class NoteEditorWebView(
         return handled
     }
 
-    fun show(document: EditorDocument?, note: Note?, edit: NoteEdit?, savedNote: Note?, hidden: Boolean) {
-        this.hidden = hidden
+    fun show(
+        document: EditorDocument?,
+        note: Note?,
+        edit: NoteEdit?,
+        savedNote: Note?,
+        hidden: Boolean,
+        noNote: Boolean,
+    ) {
+        // The note of the previous day never stays behind while the selected day has none.
+        this.hidden = hidden || noNote
+        // Whatever replaces an empty day is the note the user just asked for, so it takes the focus.
+        if (noNote) focusNextDocument = true
         if (requestedDocument != document) {
             onDocumentReady(null)
             offered = null
@@ -247,21 +314,22 @@ private class NoteEditorWebView(
      * keyboard never attaches; the script runs after NoteEditor.sync, so the view already exists.
      */
     private fun focusEditor() {
-        if (focusedEditor || hidden) return
+        if (hidden || (focusedEditor && !focusNextDocument)) return
         focusedEditor = true
+        focusNextDocument = false
         requestFocus()
         // The keyboard can only come up once Chromium attached its input connection, i.e. after the
         // script focused the editable content, so it has to wait for the evaluation result.
         evaluateJavascript("NoteEditor.focus()") { showKeyboard() }
     }
 
-    fun toggleItem(document: EditorDocument, task: Boolean) =
+    fun toggleItem(document: EditorDocument?, task: Boolean) =
         runEditCommand(document) { session -> "NoteEditor.toggleItem($session,$task)" }
 
-    fun changeIndent(document: EditorDocument, increase: Boolean) =
+    fun changeIndent(document: EditorDocument?, increase: Boolean) =
         runEditCommand(document) { session -> "NoteEditor.changeIndent($session,$increase)" }
 
-    private fun runEditCommand(document: EditorDocument, script: (Int) -> String) {
+    private fun runEditCommand(document: EditorDocument?, script: (Int) -> String) {
         val snapshot = displayed ?: return
         if (released || hidden || pageState != PageState.Ready ||
             snapshot.document != document || requestedDocument != document ||

@@ -139,16 +139,24 @@ private fun VaultScreen(
             busy = model.busy,
             error = model.error,
             editedPath = model.edit?.path,
-            editor = { path, reset ->
+            editor = { path, reset, newNote ->
                 val editorNote = if (path == null) null else key(path) {
                     observeVaultNote(model, connection, path, lifecycle)
                 }
-                VaultEditor(path, reset, editorNote?.note, editorNote?.loading == true, model)
+                VaultEditor(
+                    path = path,
+                    reset = reset,
+                    note = editorNote?.note,
+                    loading = editorNote?.loading == true,
+                    model = model,
+                    newNote = newNote,
+                )
             },
             onLeave = model::leaveEditor,
             onDiscard = model::discardEdit,
             onExit = onExit,
             onCreate = model::createDailyNote,
+            onCreateItem = model::createDailyNoteWithItem,
             onSettings = { model.showSettings(true) },
             onCompleteTask = model::completeTask,
         )

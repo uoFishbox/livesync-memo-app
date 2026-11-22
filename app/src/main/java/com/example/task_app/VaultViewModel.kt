@@ -144,11 +144,17 @@ internal class VaultViewModel(application: Application) : AndroidViewModel(appli
         saveError = null
     }
 
-    fun createDailyNote(date: LocalDate) {
+    fun createDailyNote(date: LocalDate) = createDailyNote(date, body = "")
+
+    /** Creates the note with the tapped item already in it, so the title can be typed at once. */
+    fun createDailyNoteWithItem(date: LocalDate, task: Boolean) =
+        createDailyNote(date, body = if (task) TaskItemMarker else ListItemMarker)
+
+    private fun createDailyNote(date: LocalDate, body: String) {
         val connection = connection ?: return
         val path = connection.dailyNotePath(date)
         perform(getApplication<Application>().getString(R.string.vault_calendar_create_error)) {
-            if (repository.createDailyNote(connection, path)) upload()
+            if (repository.createDailyNote(connection, path, body)) upload()
         }
     }
 

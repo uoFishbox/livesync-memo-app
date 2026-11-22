@@ -4,6 +4,14 @@ import org.junit.Assert.assertEquals
 import org.junit.Test
 
 class MarkdownTasksTest {
+    // A note created from the toolbar stays out of the task list until a title is typed.
+    @Test
+    fun theToolbarMarkersOfANewNoteHoldNoTitle() {
+        assertEquals("", extractTaskTitles(TaskItemMarker))
+        assertEquals("", extractTaskTitles(ListItemMarker))
+        assertEquals(TaskItemMarker, "$ListItemMarker[ ] ")
+    }
+
     @Test
     fun collectsUncheckedItemsInsideAndOutsideCodeBlocksInSourceOrder() {
         val body = listOf(

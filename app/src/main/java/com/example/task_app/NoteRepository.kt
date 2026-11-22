@@ -106,9 +106,9 @@ internal class NoteRepository(private val database: NoteDatabase, private val cl
 
     fun note(connection: VaultConnection, path: String) = dao.observeNote(connection.scope, path)
 
-    suspend fun createDailyNote(connection: VaultConnection, path: String): Boolean {
+    suspend fun createDailyNote(connection: VaultConnection, path: String, body: String = ""): Boolean {
         require(connection.includes(path))
-        val note = Note(scope = connection.scope, path = path, draft = "", draftId = UUID.randomUUID().toString())
+        val note = Note(scope = connection.scope, path = path, draft = body, draftId = UUID.randomUUID().toString())
         return dao.insertIfAbsent(note) != -1L
     }
 

@@ -17,7 +17,6 @@
     <string name="vault_timeline_empty">この日の未完了タスクはありません</string>
     <string name="vault_calendar_create">ノートを作成</string>
     <string name="vault_calendar_create_error">デイリーノートを作成できませんでした。</string>
-    <string name="vault_calendar_empty_date">この日のデイリーノートはありません</string>
     <string name="vault_sync_settings">同期設定</string>
     <string name="vault_sync_details">同期の詳細</string>
     <string name="vault_sync_details_close">閉じる</string>

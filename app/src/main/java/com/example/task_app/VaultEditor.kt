@@ -23,7 +23,14 @@ import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.unit.dp
 
 @Composable
-internal fun VaultEditor(path: String?, reset: Int, note: Note?, loading: Boolean, model: VaultViewModel) {
+internal fun VaultEditor(
+    path: String?,
+    reset: Int,
+    note: Note?,
+    loading: Boolean,
+    model: VaultViewModel,
+    newNote: NewNoteActions?,
+) {
     val edit = model.edit?.takeIf { it.path == path }
     val hasNote = note != null || edit != null
     val conflict = note?.takeIf { it.issue == CONFLICT && edit == null }
@@ -38,7 +45,10 @@ internal fun VaultEditor(path: String?, reset: Int, note: Note?, loading: Boolea
                 savedNote = model.savedNote,
                 onEdit = model::edit,
                 // Keep the last rendered note on screen while the next one loads.
-                hidden = path == null || conflict != null || removed,
+                hidden = conflict != null || removed,
+                // A day without a note keeps the toolbar, so its first item can create the note.
+                noNote = path == null,
+                newNote = newNote,
                 modifier = Modifier.matchParentSize().clip(MaterialTheme.shapes.large),
             )
             when {

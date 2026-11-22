@@ -4,6 +4,10 @@ import java.time.LocalDate
 import java.time.LocalDateTime
 import java.time.LocalTime
 
+// Keep in sync with the markers editor-list.mjs inserts from the toolbar.
+internal const val TaskItemMarker = "- [ ] "
+internal const val ListItemMarker = "- "
+
 internal data class NoteTask(
     val sourceText: String,
     val title: String,

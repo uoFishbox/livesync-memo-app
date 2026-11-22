@@ -70,11 +70,12 @@ internal fun VaultOverview(
     busy: Boolean,
     error: String?,
     editedPath: String?,
-    editor: @Composable (String?, Int) -> Unit,
+    editor: @Composable (path: String?, reset: Int, newNote: NewNoteActions?) -> Unit,
     onLeave: (onSaved: () -> Unit, onFailure: () -> Unit) -> Unit,
     onDiscard: () -> Unit,
     onExit: () -> Unit,
     onCreate: (LocalDate) -> Unit,
+    onCreateItem: (LocalDate, Boolean) -> Unit,
     onSettings: () -> Unit,
     onCompleteTask: (String, NoteTaskList, Int) -> Unit,
     today: LocalDate = LocalDate.now(),
@@ -94,6 +95,8 @@ internal fun VaultOverview(
     fun leaveNote(action: () -> Unit) {
         onLeave(action) { afterDiscard = action }
     }
+
+    fun createItem(task: Boolean) = onCreateItem(selectedDate, task)
 
     fun setTimelineVisible(visible: Boolean) {
         if (busy || openingTimeline || visible == timelineVisible) return
@@ -160,18 +163,19 @@ internal fun VaultOverview(
                                     .recalculateWindowInsets()
                                     .imePadding(),
                             ) {
-                                editor(path, editorReset)
-                            }
-                            if (path == null && !loadingNotes) {
-                                Column(Modifier.padding(horizontal = 16.dp)) {
-                                    Text(
-                                        stringResource(R.string.vault_calendar_empty_date),
-                                        style = MaterialTheme.typography.bodyMedium,
-                                    )
-                                    TextButton(onClick = { onCreate(selectedDate) }, enabled = !busy) {
-                                        Text(stringResource(R.string.vault_calendar_create))
-                                    }
-                                }
+                                editor(
+                                    path,
+                                    editorReset,
+                                    // A day without a note creates it from the editor area or the toolbar.
+                                    if (path == null && !loadingNotes) {
+                                        NewNoteActions(
+                                            create = { onCreate(selectedDate) },
+                                            createItem = ::createItem,
+                                        )
+                                    } else {
+                                        null
+                                    },
+                                )
                             }
                             if (notes.size > 1) {
                                 LazyColumn(
@@ -556,7 +560,7 @@ private fun VaultOverviewPreviewContent(darkTheme: Boolean) {
             busy = false,
             error = null,
             editedPath = null,
-            editor = { _, _ ->
+            editor = { _, _, _ ->
                 Surface(
                     modifier = Modifier.fillMaxSize().padding(horizontal = 16.dp),
                     shape = MaterialTheme.shapes.large,
@@ -572,6 +576,7 @@ private fun VaultOverviewPreviewContent(darkTheme: Boolean) {
             onDiscard = {},
             onExit = {},
             onCreate = {},
+            onCreateItem = { _, _ -> },
             onSettings = {},
             onCompleteTask = { _, _, _ -> },
             today = LocalDate.of(2026, 11, 21),
