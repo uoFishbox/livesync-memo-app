@@ -3,6 +3,7 @@ package com.example.task_app
 import androidx.room.withTransaction
 import java.io.IOException
 import java.time.LocalDate
+import java.time.OffsetDateTime
 import java.time.format.DateTimeParseException
 import java.util.UUID
 import kotlinx.coroutines.CancellationException
@@ -96,6 +97,8 @@ internal suspend fun startRemoteSync(
     return remoteCursor
 }
 
+internal enum class SnsPostSaveResult { Saved, Changed, TooLarge }
+
 internal class NoteRepository(private val database: NoteDatabase, private val client: VaultClient) {
     private val dao = database.notes()
     private val network = Mutex()
@@ -106,6 +109,9 @@ internal class NoteRepository(private val database: NoteDatabase, private val cl
             .distinctUntilChanged()
             .map { it.toVaultOverviewData() }
             .flowOn(Dispatchers.Default)
+
+    fun observeDailyNoteBodies(connection: VaultConnection) =
+        dao.observeDailyNoteBodies(connection.scope, connection.directoryPrefix).distinctUntilChanged()
 
     fun note(connection: VaultConnection, path: String) = dao.observeNote(connection.scope, path)
 
@@ -131,19 +137,81 @@ internal class NoteRepository(private val database: NoteDatabase, private val cl
         }
     }
 
+    suspend fun publishSnsPost(connection: VaultConnection, path: String, markdown: String): Boolean =
+        database.withTransaction {
+            require(connection.includes(path) && path.dailyNoteDate() != null)
+            if (!markdown.fitsVaultLimit()) return@withTransaction false
+            val current = dao.find(connection.scope, path) ?: Note(connection.scope, path)
+            val body = checkNotNull(appendSnsPost(current.body, markdown, OffsetDateTime.now()))
+            if (!body.fitsVaultLimit()) return@withTransaction false
+            val inFlight = uploading?.takeIf { it.scope == current.scope && it.path == path }
+            dao.save(current.stageDraft(body, current, inFlight).copy(issue = current.issue))
+            true
+        }
+
+    suspend fun editSnsPost(
+        connection: VaultConnection,
+        post: SnsPost,
+        markdown: String,
+    ): SnsPostSaveResult = changeSnsPost(connection, post, markdown) { body ->
+        post.applyEdit(body, markdown)
+    }
+
+    suspend fun replyToSnsPost(
+        connection: VaultConnection,
+        post: SnsPost,
+        markdown: String,
+    ): SnsPostSaveResult = changeSnsPost(connection, post, markdown) { body ->
+        post.appendReply(body, markdown, OffsetDateTime.now())
+    }
+
+    private suspend fun changeSnsPost(
+        connection: VaultConnection,
+        post: SnsPost,
+        markdown: String,
+        change: (String) -> String?,
+    ): SnsPostSaveResult = database.withTransaction {
+        val path = post.source.note.path
+        require(connection.includes(path) && path.dailyNoteDate() != null)
+        if (!markdown.fitsVaultLimit()) return@withTransaction SnsPostSaveResult.TooLarge
+        val current = dao.find(connection.scope, path) ?: return@withTransaction SnsPostSaveResult.Changed
+        val body = change(current.body) ?: return@withTransaction SnsPostSaveResult.Changed
+        if (body == current.body) return@withTransaction SnsPostSaveResult.Saved
+        if (!body.fitsVaultLimit()) return@withTransaction SnsPostSaveResult.TooLarge
+        val inFlight = uploading?.takeIf { it.scope == current.scope && it.path == path }
+        dao.save(current.stageDraft(body, current, inFlight).copy(issue = current.issue))
+        SnsPostSaveResult.Saved
+    }
+
     suspend fun completeTask(
         connection: VaultConnection,
         path: String,
         tasks: NoteTaskList,
         index: Int,
+    ): Boolean = stageTaskChange(connection, path) { current ->
+        if (current.draftId != tasks.draftId || current.remoteRevision != tasks.remoteRevision) {
+            return@stageTaskChange null
+        }
+        val task = tasks.items.getOrNull(index) ?: return@stageTaskChange null
+        completeMarkdownTask(current.body, index, task.sourceText)
+    }
+
+    suspend fun toggleSnsTask(connection: VaultConnection, task: SnsTaskEdit): Boolean =
+        stageTaskChange(connection, task.path) { current ->
+            if (current.draftId != task.draftId || current.remoteRevision != task.remoteRevision) {
+                return@stageTaskChange null
+            }
+            task.applyTo(current.body)
+        }
+
+    private suspend fun stageTaskChange(
+        connection: VaultConnection,
+        path: String,
+        change: (Note) -> String?,
     ): Boolean = database.withTransaction {
         require(connection.includes(path))
         val current = dao.find(connection.scope, path) ?: return@withTransaction false
-        if (current.draftId != tasks.draftId || current.remoteRevision != tasks.remoteRevision) {
-            return@withTransaction false
-        }
-        val task = tasks.items.getOrNull(index) ?: return@withTransaction false
-        val body = completeMarkdownTask(current.body, index, task.sourceText) ?: return@withTransaction false
+        val body = change(current) ?: return@withTransaction false
         val inFlight = uploading?.takeIf { it.scope == current.scope && it.path == path }
         dao.save(current.stageDraft(body, current, inFlight).copy(issue = current.issue))
         true

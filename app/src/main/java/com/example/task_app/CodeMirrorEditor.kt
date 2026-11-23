@@ -61,13 +61,22 @@ internal data class EditorDocument(val path: String, val reset: Int)
 
 internal class EditorInput {
     private var editor: NoteEditorWebView? = null
+    var readyDocument by mutableStateOf<EditorDocument?>(null)
+        private set
+
+    fun onDocumentReady(document: EditorDocument?) {
+        readyDocument = document
+    }
 
     fun attach(view: NoteEditorWebView) {
         editor = view
     }
 
     fun detach(view: NoteEditorWebView) {
-        if (editor === view) editor = null
+        if (editor === view) {
+            editor = null
+            readyDocument = null
+        }
     }
 
     fun clearFocus() {
@@ -75,6 +84,8 @@ internal class EditorInput {
     }
 
     suspend fun captureLatest(): Boolean = editor?.captureLatest() ?: true
+
+    suspend fun captureLatestBody(): String? = editor?.captureLatestBody()
 
     fun resume() {
         editor?.resumeInput()
@@ -113,7 +124,7 @@ internal class NewNoteActions(
 internal fun CodeMirrorEditor(
     document: EditorDocument?,
     note: Note?,
-    edit: NoteEdit?,
+    editedBody: String?,
     savedNote: Note?,
     onEdit: (Note?, String, String) -> Unit,
     editorFocus: EditorFocus,
@@ -127,13 +138,14 @@ internal fun CodeMirrorEditor(
     noNote: Boolean = false,
     // Set once the note may be created; null while the day's notes are still unknown.
     newNote: NewNoteActions? = null,
+    placeholder: String? = null,
+    showVerticalScrollBar: Boolean = true,
 ) {
     val currentOnEdit by rememberUpdatedState(onEdit)
     val dark = isSystemInDarkTheme()
     val background = MaterialTheme.colorScheme.surface.toArgb()
     var failed by remember { mutableStateOf(false) }
     var editor by remember { mutableStateOf<NoteEditorWebView?>(null) }
-    var readyDocument by remember { mutableStateOf<EditorDocument?>(null) }
     if (failed) {
         Column(modifier) {
             VaultError(stringResource(R.string.vault_editor_load_error))
@@ -152,10 +164,11 @@ internal fun CodeMirrorEditor(
                     context = context,
                     dark = dark,
                     editorFocus = editorFocus,
+                    placeholder = placeholder,
                     onEdit = { source, path, body -> currentOnEdit(source, path, body) },
-                    onDocumentReady = { readyDocument = it },
+                    onDocumentReady = editorInput::onDocumentReady,
                     onFailure = {
-                        readyDocument = null
+                        editorInput.onDocumentReady(null)
                         failed = true
                     },
                 ).apply {
@@ -169,10 +182,13 @@ internal fun CodeMirrorEditor(
                 if (editor === it) editor = null
                 it.release()
             },
-            update = { it.show(document, note, edit, savedNote, hidden, noNote, taskToReveal) },
+            update = {
+                it.showVerticalScrollBar(showVerticalScrollBar)
+                it.show(document, note, editedBody, savedNote, hidden, noNote, taskToReveal)
+            },
         )
         if (!hidden) {
-            val ready = document != null && readyDocument == document
+            val ready = document != null && editorInput.readyDocument == document
             // Without a note only the task and list buttons work; the rest stays greyed out.
             val itemEnabled = if (noNote) newNote != null else ready
             val defaultColors = IconButtonDefaults.iconButtonColors()
@@ -270,6 +286,7 @@ internal class NoteEditorWebView(
     context: Context,
     private val dark: Boolean,
     private val editorFocus: EditorFocus,
+    private val placeholder: String?,
     private val onEdit: (Note?, String, String) -> Unit,
     private val onDocumentReady: (EditorDocument?) -> Unit,
     private val onFailure: () -> Unit,
@@ -303,7 +320,7 @@ internal class NoteEditorWebView(
     private var captureToken = 0
     private var requestedDocument: EditorDocument? = null
     private var requestedNote: Note? = null
-    private var requestedEdit: NoteEdit? = null
+    private var requestedEditedBody: String? = null
     private var requestedTask: TaskLocation? = null
     private var revealedTask: TaskLocation? = null
     private var offered: Snapshot? = null
@@ -378,7 +395,7 @@ internal class NoteEditorWebView(
     fun show(
         document: EditorDocument?,
         note: Note?,
-        edit: NoteEdit?,
+        editedBody: String?,
         savedNote: Note?,
         hidden: Boolean,
         noNote: Boolean,
@@ -401,7 +418,7 @@ internal class NoteEditorWebView(
         lastSave = savedNote
         requestedDocument = document
         requestedNote = note
-        requestedEdit = edit
+        requestedEditedBody = editedBody
         requestedTask = taskToReveal
         updateVisibility()
         sendDocument()
@@ -409,18 +426,28 @@ internal class NoteEditorWebView(
         focusEditor()
     }
 
+    fun showVerticalScrollBar(visible: Boolean) {
+        if (isVerticalScrollBarEnabled == visible) return
+        isVerticalScrollBarEnabled = visible
+        if (pageState == PageState.Ready) updatePageScrollBar()
+    }
+
+    private fun updatePageScrollBar() {
+        evaluateJavascript("document.documentElement.classList.toggle('hide-scrollbar', ${!isVerticalScrollBarEnabled})", null)
+    }
+
     private fun sendDocument() {
         if (released || pageState != PageState.Ready || capture != null) return
         val document = requestedDocument ?: return
         val note = requestedNote
-        val edit = requestedEdit
+        val editedBody = requestedEditedBody
         val saved = this.saved
         val previous = offered
-        if (previous != null && (edit != null || (previous.note == note && saved == null))) return
+        if (previous != null && (editedBody != null || (previous.note == note && saved == null))) return
         val id = ++version
         val session = previous?.session ?: id
         val stored = note?.body.orEmpty()
-        val edited = edit?.body?.takeUnless { it == stored }
+        val edited = editedBody?.takeUnless { it == stored }
         val snapshot = Snapshot(id, session, document, note, saved, edited ?: stored)
         offered = snapshot
         this.saved = null
@@ -428,7 +455,8 @@ internal class NoteEditorWebView(
         pending[id] = snapshot
         evaluateJavascript(
             "NoteEditor.sync($id,$session,${JSONObject.quote(stored)},${edited?.let(JSONObject::quote) ?: "null"}," +
-                "${saved?.body?.let(JSONObject::quote) ?: "null"},$dark)",
+                "${saved?.body?.let(JSONObject::quote) ?: "null"},$dark," +
+                "${placeholder?.let(JSONObject::quote) ?: "null"})",
             null,
         )
     }
@@ -446,6 +474,12 @@ internal class NoteEditorWebView(
         val result = withTimeoutOrNull(EDITOR_READY_TIMEOUT_MS) { request.result.await() }
         if (result == null) fail()
         return result == true
+    }
+
+    suspend fun captureLatestBody(): String? {
+        val snapshot = displayed?.takeIf(::isCurrentEditor) ?: return null
+        if (!captureLatest()) return null
+        return displayed?.takeIf { it.session == snapshot.session }?.body
     }
 
     fun resumeInput() {
@@ -598,6 +632,7 @@ internal class NoteEditorWebView(
             post {
                 if (released || pageState != PageState.Loading) return@post
                 pageState = PageState.Ready
+                if (!isVerticalScrollBarEnabled) updatePageScrollBar()
                 removeCallbacks(readyTimeout)
                 sendDocument()
             }

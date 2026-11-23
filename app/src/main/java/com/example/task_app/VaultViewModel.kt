@@ -27,6 +27,16 @@ private const val AUTOSAVE_MAX_DELAY_MS = 2_000L
 
 internal data class NoteEdit(val path: String, val body: String, val source: Note?)
 
+internal data class SnsComposerState(
+    val date: LocalDate,
+    val path: String,
+    val body: String = "",
+    val error: String? = null,
+    val editing: SnsPost? = null,
+    val replyingTo: SnsPost? = null,
+    val finished: Boolean = false,
+)
+
 internal class VaultViewModel(application: Application) : AndroidViewModel(application) {
     private val sync = VaultSync.get(application)
     val repository = sync.repository
@@ -44,6 +54,8 @@ internal class VaultViewModel(application: Application) : AndroidViewModel(appli
     var edit by mutableStateOf<NoteEdit?>(null)
         private set
     var savedNote by mutableStateOf<Note?>(null)
+        private set
+    var snsComposer by mutableStateOf<SnsComposerState?>(null)
         private set
     var saveError by mutableStateOf<Int?>(null)
         private set
@@ -161,6 +173,82 @@ internal class VaultViewModel(application: Application) : AndroidViewModel(appli
         }
     }
 
+    fun openSnsComposer(date: LocalDate, selectedPath: String?) {
+        val connection = connection ?: return
+        if (busy || snsComposer != null) return
+        val path = selectedPath?.takeIf { it.dailyNoteDate() == date && connection.includes(it) }
+            ?: connection.dailyNotePath(date)
+        snsComposer = SnsComposerState(date, path)
+    }
+
+    fun openSnsPostEditor(post: SnsPost) {
+        val connection = connection ?: return
+        val path = post.source.note.path
+        if (busy || snsComposer != null || !connection.includes(path)) return
+        val date = path.dailyNoteDate() ?: return
+        snsComposer = SnsComposerState(date, path, body = post.markdown, editing = post)
+    }
+
+    fun openSnsReplyComposer(post: SnsPost) {
+        val connection = connection ?: return
+        val path = post.source.note.path
+        if (busy || snsComposer != null || post.reply != null || !connection.includes(path)) return
+        val date = path.dailyNoteDate() ?: return
+        snsComposer = SnsComposerState(date, path, replyingTo = post)
+    }
+
+    fun updateSnsComposer(body: String) {
+        if (!busy) snsComposer = snsComposer?.copy(body = body, error = null)
+    }
+
+    fun dismissSnsComposer() {
+        if (!busy || snsComposer?.finished == true) snsComposer = null
+    }
+
+    fun submitSnsComposer(editorInput: EditorInput) {
+        val connection = connection ?: return
+        val composer = snsComposer ?: return
+        val application = getApplication<Application>()
+        perform(
+            message = application.getString(R.string.vault_sns_post_error),
+            onFailure = { message -> snsComposer = snsComposer?.copy(error = message) },
+        ) {
+            try {
+                val body = checkNotNull(editorInput.captureLatestBody())
+                val draft = composer.copy(body = body, error = null)
+                snsComposer = draft
+                if (body.isBlank()) return@perform
+                val result = localSave.withLock {
+                    val post = draft.editing
+                    val parent = draft.replyingTo
+                    when {
+                        (post != null || parent != null) && edit?.path == draft.path -> SnsPostSaveResult.Changed
+                        post != null -> repository.editSnsPost(connection, post, body)
+                        parent != null -> repository.replyToSnsPost(connection, parent, body)
+                        repository.publishSnsPost(connection, draft.path, body) -> SnsPostSaveResult.Saved
+                        else -> SnsPostSaveResult.TooLarge
+                    }
+                }
+                when (result) {
+                    SnsPostSaveResult.Saved -> {
+                        snsComposer = draft.copy(finished = true)
+                        upload()
+                    }
+                    SnsPostSaveResult.Changed -> {
+                        val error = if (draft.replyingTo != null) R.string.vault_sns_reply_changed
+                            else R.string.vault_sns_edit_changed
+                        snsComposer = draft.copy(error = application.getString(error))
+                    }
+                    SnsPostSaveResult.TooLarge -> {
+                        snsComposer = draft.copy(error = application.getString(R.string.vault_note_size_error))
+                    }
+                }
+            } finally {
+                editorInput.resume()
+            }
+        }
+    }
+
     fun edit(note: Note?, path: String, body: String) {
         val current = edit
         if (current != null && (current.path != path || current.body == body)) return
@@ -239,14 +327,22 @@ internal class VaultViewModel(application: Application) : AndroidViewModel(appli
         true
     }
 
-    fun completeTask(path: String, tasks: NoteTaskList, index: Int) {
+    fun completeTask(path: String, tasks: NoteTaskList, index: Int) =
+        updateTask(path, R.string.vault_task_complete_error) { connection ->
+            repository.completeTask(connection, path, tasks, index)
+        }
+
+    fun toggleSnsTask(task: SnsTaskEdit) =
+        updateTask(task.path, R.string.vault_sns_task_error) { connection ->
+            repository.toggleSnsTask(connection, task)
+        }
+
+    private fun updateTask(path: String, errorMessage: Int, change: suspend (VaultConnection) -> Boolean) {
         val connection = connection ?: return
         val application = getApplication<Application>()
-        perform(application.getString(R.string.vault_task_complete_error)) {
-            val completed = localSave.withLock {
-                edit?.path != path && repository.completeTask(connection, path, tasks, index)
-            }
-            if (completed) {
+        perform(application.getString(errorMessage)) {
+            val saved = localSave.withLock { edit?.path != path && change(connection) }
+            if (saved) {
                 upload()
             } else {
                 error = application.getString(R.string.vault_task_changed)
@@ -307,7 +403,11 @@ internal class VaultViewModel(application: Application) : AndroidViewModel(appli
         }
     }
 
-    private fun perform(message: String, action: suspend () -> Unit) {
+    private fun perform(
+        message: String,
+        onFailure: (String?) -> Unit = { error = it },
+        action: suspend () -> Unit,
+    ) {
         if (busy) return
         busy = true
         error = null
@@ -316,15 +416,17 @@ internal class VaultViewModel(application: Application) : AndroidViewModel(appli
                 action()
             } catch (failure: Exception) {
                 if (failure is CancellationException) throw failure
-                error = when (failure) {
-                    is SetupException -> failure.message
-                    is VaultHttpException -> when (failure.status) {
-                        401, 403 -> "CouchDB の認証に失敗しました。対象のアカウントとデータベースを確認してください。"
-                        404 -> "Setup URI の CouchDB データベースが見つかりません。"
+                onFailure(
+                    when (failure) {
+                        is SetupException -> failure.message
+                        is VaultHttpException -> when (failure.status) {
+                            401, 403 -> "CouchDB の認証に失敗しました。対象のアカウントとデータベースを確認してください。"
+                            404 -> "Setup URI の CouchDB データベースが見つかりません。"
+                            else -> message
+                        }
                         else -> message
-                    }
-                    else -> message
-                }
+                    },
+                )
             } finally {
                 busy = false
             }

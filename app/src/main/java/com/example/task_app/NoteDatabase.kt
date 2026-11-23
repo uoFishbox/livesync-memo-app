@@ -41,6 +41,13 @@ data class NoteSummary(
     val remoteRevision: String? = null,
 )
 
+data class DailyNoteBody(
+    val path: String,
+    val body: String,
+    val draftId: String? = null,
+    val remoteRevision: String? = null,
+)
+
 @Entity(primaryKeys = ["scope"])
 data class SyncCursor(val scope: String, val value: String)
 
@@ -65,6 +72,15 @@ interface NoteDao {
 
     @Query("SELECT * FROM Note WHERE scope = :scope AND path = :path")
     fun observeNote(scope: String, path: String): Flow<Note?>
+
+    @Query("""
+        SELECT path, COALESCE(draft, remoteBody, '') AS body, draftId, remoteRevision FROM Note
+        WHERE scope = :scope AND substr(path, 1, length(:prefix)) = :prefix
+            AND substr(path, -13) GLOB '[0-9][0-9][0-9][0-9]-[0-9][0-9]-[0-9][0-9].md'
+            AND (length(path) = 13 OR substr(path, -14, 1) = '/')
+        ORDER BY substr(path, -13) DESC, path
+    """)
+    fun observeDailyNoteBodies(scope: String, prefix: String): Flow<List<DailyNoteBody>>
 
     @Query("SELECT * FROM Note WHERE scope = :scope AND remoteDocumentId = :id")
     suspend fun findByDocumentId(scope: String, id: String): Note?

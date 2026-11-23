@@ -45,7 +45,7 @@ internal fun VaultEditor(
             CodeMirrorEditor(
                 document = document,
                 note = note,
-                edit = edit,
+                editedBody = edit?.body,
                 savedNote = model.savedNote,
                 onEdit = model::edit,
                 // Keep the last rendered note on screen while the next one loads.

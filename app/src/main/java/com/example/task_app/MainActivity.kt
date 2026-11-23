@@ -65,7 +65,7 @@ class MainActivity : ComponentActivity() {
         var loggedReachable = false
         var loggedSynced = false
         widgetNoteTarget = if (savedInstanceState == null) intent.widgetNoteTarget() else savedInstanceState.widgetNoteTarget()
-        val editorFocus = EditorFocus(atStartup = savedInstanceState == null && widgetNoteTarget == null)
+        val editorFocus = EditorFocus(atStartup = false)
         enableEdgeToEdge()
         setContent {
             TaskappTheme {
@@ -189,20 +189,22 @@ private fun VaultScreen(
     }
 
     screenState.SaveableStateProvider("overview:${connection.scope}:${connection.directory}") {
+        val snsState = rememberSaveableStateHolder()
         val uploadStatus by produceState<UploadSyncStatus>(UploadSyncStatus.Idle, connection, lifecycle, model) {
             lifecycle.repeatOnLifecycle(Lifecycle.State.STARTED) {
                 model.uploadStatus(connection).collect { value = it }
             }
         }
         val readLastRemoteCheckAt = remember(model) { { model.lastRemoteCheckAt } }
+        val loadingNotes = overview == null ||
+            (overview?.hasNotes == false && !hasRemoteCheck && status !is RemoteSyncStatus.Retrying)
         VaultOverview(
             directory = connection.directory,
             status = status,
             uploadStatus = uploadStatus,
             readLastRemoteCheckAt = readLastRemoteCheckAt,
             overview = overview,
-            loadingNotes = overview == null ||
-                (overview?.hasNotes == false && !hasRemoteCheck && status !is RemoteSyncStatus.Retrying),
+            loadingNotes = loadingNotes,
             busy = model.busy,
             error = model.error,
             editedPath = model.edit?.path,
@@ -223,6 +225,24 @@ private fun VaultScreen(
                     toolbarSwipeModifier = toolbarSwipeModifier,
                 )
             },
+            snsTimeline = { jumpDate, onJumpHandled, onOpenNote, modifier ->
+                snsState.SaveableStateProvider("timeline") {
+                    SnsTimeline(
+                        repository = model.repository,
+                        connection = connection,
+                        lifecycle = lifecycle,
+                        loadingNotes = loadingNotes,
+                        jumpDate = jumpDate,
+                        onJumpHandled = onJumpHandled,
+                        onToggleTask = model::toggleSnsTask,
+                        onEditPost = model::openSnsPostEditor,
+                        onReplyToPost = model::openSnsReplyComposer,
+                        onOpenNote = onOpenNote,
+                        modifier = modifier,
+                    )
+                }
+            },
+            onComposePost = model::openSnsComposer,
             onClearEditorFocus = {
                 editorFocus.cancel()
                 editorInput.clearFocus()
@@ -246,6 +266,15 @@ private fun VaultScreen(
             requestedTask = requestedTask,
             onNoteRequestHandled = onNoteRequestHandled,
         )
+        model.snsComposer?.let { composer ->
+            SnsComposerDialog(
+                composer = composer,
+                busy = model.busy,
+                onBodyChange = model::updateSnsComposer,
+                onDismiss = model::dismissSnsComposer,
+                onSubmit = model::submitSnsComposer,
+            )
+        }
     }
 }
 

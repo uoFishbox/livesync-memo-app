@@ -9,6 +9,7 @@ const { outputFiles } = await build({
         resolveDir: fileURLToPath(new URL('..', import.meta.url)),
         contents: `
             export { EditorState } from '@codemirror/state'
+            export { EditorView } from '@codemirror/view'
             export { syntaxTree } from '@codemirror/language'
             export { deleteListMarker, toggleListItem } from './editor-list.mjs'
             export { insertListNewline, wysiwyg } from '@type32/codemirror-rich-obsidian-editor'
@@ -19,7 +20,7 @@ const { outputFiles } = await build({
     format: 'esm',
     plugins: [editorMarkdown()],
 })
-const { EditorState, syntaxTree, insertListNewline, deleteListMarker, toggleListItem, wysiwyg } =
+const { EditorState, EditorView, syntaxTree, insertListNewline, deleteListMarker, toggleListItem, wysiwyg } =
     await import(`data:text/javascript;base64,${Buffer.from(outputFiles[0].text).toString('base64')}`)
 
 function editorState(doc) {
@@ -44,6 +45,39 @@ function editorView(state) {
 function listEnter(state) {
     const view = editorView(state)
     return insertListNewline(view) ? view.state.doc.toString() : null
+}
+
+test('standalone and linked HTTPS images keep their preview while editing', () => {
+    const imageUrl = 'https://example.com/image.jpg?size=64'
+    const pageUrl = 'https://example.com/page'
+    const image = `![Image](${imageUrl})`
+    const linkedImage = `[${image}](${pageUrl})`
+    for (const markdown of [`![](${imageUrl})`, linkedImage]) {
+        const doc = markdown + '\n\n投稿の本文\n'
+        const preview = editorState(doc)
+        assertImagePreview(preview, imageUrl, 0, markdown.length)
+        const positions = [doc.indexOf(imageUrl)]
+        if (markdown === linkedImage) positions.push(doc.indexOf(pageUrl))
+        for (const anchor of positions) {
+            const editing = preview.update({ selection: { anchor } }).state
+            assertImagePreview(editing, imageUrl, markdown.length, markdown.length)
+            const returnedToPreview = editing.update({ selection: { anchor: doc.length } }).state
+            assertImagePreview(returnedToPreview, imageUrl, 0, markdown.length)
+            assert.equal(editing.doc.toString(), doc)
+        }
+    }
+})
+
+function assertImagePreview(state, url, from, to) {
+    const images = []
+    for (const decorations of state.facet(EditorView.decorations)) {
+        if (typeof decorations === 'function') continue
+        for (let range = decorations.iter(); range.value; range.next()) {
+            const imageUrl = range.value.widget?.props?.filePath
+            if (imageUrl) images.push({ url: imageUrl, from: range.from, to: range.to })
+        }
+    }
+    assert.deepEqual(images, [{ url, from, to }], String(syntaxTree(state)))
 }
 
 test('the hyphen becomes a list marker only after a space is typed', () => {

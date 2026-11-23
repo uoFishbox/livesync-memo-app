@@ -1,6 +1,6 @@
 import { indentUnit } from '@codemirror/language'
 import { Compartment, EditorState, StateEffect, StateField, Transaction } from '@codemirror/state'
-import { Decoration, EditorView } from '@codemirror/view'
+import { Decoration, EditorView, placeholder } from '@codemirror/view'
 import { minimalSetup } from 'codemirror'
 import { indentListItem, outdentListItem, wysiwyg } from '@type32/codemirror-rich-obsidian-editor'
 import { listEditing, toggleListItem } from './editor-list.mjs'
@@ -40,7 +40,7 @@ function bodyOf(state) {
     return state.doc.toString().replaceAll('\n', lineEnding)
 }
 
-function createExtensions(dark) {
+function createExtensions(dark, hint) {
     document.documentElement.classList.toggle('dark', dark)
     return [
         minimalSetup,
@@ -52,6 +52,7 @@ function createExtensions(dark) {
         EditorState.tabSize.of(tabSize),
         indentUnit.of(' '.repeat(tabSize)),
         EditorView.lineWrapping,
+        hint ? placeholder(hint) : [],
         EditorView.contentAttributes.of({ 'aria-label': 'Markdown', spellcheck: 'false' }),
         EditorView.theme({
             '&': {
@@ -76,8 +77,8 @@ function createExtensions(dark) {
     ]
 }
 
-function openDocument(body, dark) {
-    extensions ??= createExtensions(dark)
+function openDocument(body, dark, hint) {
+    extensions ??= createExtensions(dark, hint)
     lineEnding = body.includes('\r\n') ? '\r\n' : '\n'
     const initial = EditorState.create({ doc: body, extensions })
     const state = initial.update({ selection: { anchor: initial.doc.length } }).state
@@ -164,11 +165,11 @@ window.NoteEditor = {
             scrollIntoView: true,
         })
     },
-    sync(id, session, storedBody, editedBody, savedBody, dark) {
+    sync(id, session, storedBody, editedBody, savedBody, dark, hint) {
         let body = editedBody ?? storedBody
         let usedSavedBody = false
         if (displayedSession !== session) {
-            openDocument(body, dark)
+            openDocument(body, dark, hint)
             baseline = storedBody
         } else {
             const current = bodyOf(view.state)

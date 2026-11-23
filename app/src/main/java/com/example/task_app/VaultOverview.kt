@@ -22,10 +22,12 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.FloatingActionButton
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.IconButtonDefaults
@@ -33,6 +35,8 @@ import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.LocalMinimumInteractiveComponentSize
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
+import androidx.compose.material3.Switch
+import androidx.compose.material3.SwitchDefaults
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -59,6 +63,7 @@ import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.tooling.preview.Preview
@@ -91,6 +96,8 @@ internal fun VaultOverview(
         taskToReveal: TaskLocation?,
         toolbarSwipeModifier: Modifier,
     ) -> Unit,
+    snsTimeline: @Composable (LocalDate?, (LocalDate) -> Unit, (String) -> Unit, Modifier) -> Unit,
+    onComposePost: (LocalDate, String?) -> Unit,
     onClearEditorFocus: () -> Unit,
     onLeave: (onSaved: () -> Unit, onFailure: () -> Unit) -> Unit,
     onDiscard: () -> Unit,
@@ -123,7 +130,10 @@ internal fun VaultOverview(
     }
     var afterDiscard by remember { mutableStateOf<(() -> Unit)?>(null) }
     var editorReset by remember { mutableIntStateOf(0) }
-    var calendarMode by rememberSaveable { mutableStateOf(VaultCalendarMode.Month) }
+    var calendarMode by rememberSaveable { mutableStateOf(VaultCalendarMode.Compact) }
+    var snsMode by rememberSaveable { mutableStateOf(true) }
+    var returnToSns by rememberSaveable { mutableStateOf(false) }
+    var snsJumpDay by rememberSaveable(snsMode) { mutableStateOf<Long?>(null) }
     var openingTimeline by remember { mutableStateOf(false) }
     val focusManager = LocalFocusManager.current
     val keyboard = LocalSoftwareKeyboardController.current
@@ -132,14 +142,28 @@ internal fun VaultOverview(
         onLeave(action) { afterDiscard = action }
     }
 
+    fun openNote(notePath: String) {
+        notePath.dailyNoteDate()?.let { selectedDay = it.toEpochDay() }
+        selectedPath = notePath
+        if (calendarMode == VaultCalendarMode.Timeline) calendarMode = VaultCalendarMode.Month
+        snsMode = false
+    }
+
     fun openTask(task: TaskLocation, onOpened: () -> Unit = {}) {
         leaveNote {
-            task.path.dailyNoteDate()?.let { selectedDay = it.toEpochDay() }
-            selectedPath = task.path
-            if (calendarMode == VaultCalendarMode.Timeline) calendarMode = VaultCalendarMode.Month
+            openNote(task.path)
+            returnToSns = false
             taskToReveal = task
             onOpened()
         }
+    }
+
+    fun showSns() {
+        focusManager.clearFocus(force = true)
+        keyboard?.hide()
+        calendarMode = VaultCalendarMode.Compact
+        returnToSns = false
+        snsMode = true
     }
 
     fun createItem(task: Boolean) = onCreateItem(selectedDate, task)
@@ -153,6 +177,7 @@ internal fun VaultOverview(
         val open = {
             focusManager.clearFocus(force = true)
             keyboard?.hide()
+            snsMode = false
             calendarMode = VaultCalendarMode.Timeline
         }
         openingTimeline = true
@@ -169,10 +194,11 @@ internal fun VaultOverview(
     }
 
     BackHandler {
-        if (calendarMode == VaultCalendarMode.Timeline) {
-            changeCalendarMode(VaultCalendarMode.Month)
-        } else {
-            leaveNote(onExit)
+        when {
+            snsMode -> snsMode = false
+            calendarMode == VaultCalendarMode.Timeline -> changeCalendarMode(VaultCalendarMode.Month)
+            returnToSns -> leaveNote(::showSns)
+            else -> leaveNote(onExit)
         }
     }
 
@@ -193,6 +219,72 @@ internal fun VaultOverview(
             keyboard?.hide()
             openDrawer()
         }
+        val toolbar: @Composable (Modifier) -> Unit = { toolbarGesture ->
+            // Keep the bottom bar slim: 40dp touch targets instead of the default 48dp.
+            CompositionLocalProvider(LocalMinimumInteractiveComponentSize provides 40.dp) {
+                Row(
+                    modifier = toolbarGesture.fillMaxWidth()
+                        .padding(start = 12.dp, end = 4.dp, top = 12.dp, bottom = 4.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    IconButton(onClick = openTasks, modifier = Modifier.size(40.dp)) {
+                        Icon(
+                            painterResource(R.drawable.ic_vault_tasks),
+                            contentDescription = stringResource(R.string.vault_tasks),
+                            modifier = Modifier.size(24.dp),
+                        )
+                    }
+                    SyncSummary(
+                        directory, status, uploadStatus, readLastRemoteCheckAt, overview, Modifier.weight(1f),
+                    )
+                    val snsModeLabel = stringResource(R.string.vault_sns_mode)
+                    val switchColors = MaterialTheme.colorScheme
+                    Switch(
+                        checked = snsMode,
+                        onCheckedChange = { open ->
+                            if (open) {
+                                leaveNote(::showSns)
+                            } else {
+                                snsMode = false
+                            }
+                        },
+                        enabled = !busy && !openingTimeline,
+                        modifier = Modifier.semantics { contentDescription = snsModeLabel },
+                        colors = SwitchDefaults.colors(
+                            checkedThumbColor = switchColors.onSecondaryContainer,
+                            checkedTrackColor = switchColors.secondaryContainer,
+                            checkedIconColor = switchColors.secondaryContainer,
+                        ),
+                        thumbContent = {
+                            Icon(
+                                painter = painterResource(
+                                    if (snsMode) R.drawable.ic_vault_sns else R.drawable.ic_vault_note,
+                                ),
+                                contentDescription = null,
+                                modifier = Modifier.size(16.dp),
+                            )
+                        },
+                    )
+                    val settingsColors = IconButtonDefaults.iconButtonColors()
+                    IconButton(
+                        onClick = { leaveNote(onSettings) },
+                        enabled = !busy,
+                        modifier = Modifier.size(40.dp),
+                        colors = if (keepEnabledIconColor) {
+                            settingsColors.copy(disabledContentColor = settingsColors.contentColor)
+                        } else {
+                            settingsColors
+                        },
+                    ) {
+                        Icon(
+                            painterResource(R.drawable.ic_vault_settings),
+                            contentDescription = stringResource(R.string.vault_sync_settings),
+                            modifier = Modifier.size(24.dp),
+                        )
+                    }
+                }
+            }
+        }
         VaultCalendarTimelineLayout(
             modifier = modifier,
             mode = calendarMode,
@@ -200,39 +292,71 @@ internal fun VaultOverview(
             waitingForSave = openingTimeline,
             onModeChange = ::changeCalendarMode,
             editor = { toolbarSwipeModifier ->
-                BoxWithConstraints(Modifier.fillMaxSize()) {
-                    val noteListMaxHeight = minOf(160.dp, maxHeight / 2)
-                    Column(Modifier.fillMaxSize()) {
-                        Box(
-                            Modifier.weight(1f).fillMaxWidth()
-                                .recalculateWindowInsets()
-                                .imePadding()
-                                .openTasksOnSwipe(openTasks),
-                        ) {
-                            editor(
-                                path,
-                                editorReset,
-                                // A day without a note creates it from the editor area or the toolbar.
-                                if (path == null && !loadingNotes) {
-                                    NewNoteActions(
-                                        create = { onCreate(selectedDate) },
-                                        createItem = ::createItem,
-                                    )
-                                } else {
-                                    null
+                if (snsMode) {
+                    Box(Modifier.fillMaxSize()) {
+                        Column(Modifier.fillMaxSize()) {
+                            if (error != null) {
+                                VaultError(error, Modifier.padding(horizontal = 16.dp, vertical = 8.dp))
+                            }
+                            snsTimeline(
+                                snsJumpDay?.let(LocalDate::ofEpochDay),
+                                { date -> if (snsJumpDay == date.toEpochDay()) snsJumpDay = null },
+                                { notePath ->
+                                    leaveNote {
+                                        openNote(notePath)
+                                        taskToReveal = null
+                                        returnToSns = true
+                                    }
                                 },
-                                taskToReveal?.takeIf { it.path == path },
-                                toolbarSwipeModifier,
+                                Modifier.weight(1f).fillMaxWidth().openTasksOnSwipe(openTasks),
                             )
                         }
-                        if (notes.size > 1) {
-                            LazyColumn(
-                                modifier = Modifier.fillMaxWidth().heightIn(max = noteListMaxHeight)
-                                    .padding(horizontal = 16.dp),
+                        FloatingActionButton(
+                            onClick = { onComposePost(selectedDate, path) },
+                            modifier = Modifier.align(Alignment.BottomEnd).padding(16.dp),
+                            shape = CircleShape,
+                        ) {
+                            Icon(
+                                painterResource(R.drawable.ic_vault_add),
+                                contentDescription = stringResource(R.string.vault_sns_compose),
+                            )
+                        }
+                    }
+                } else {
+                    BoxWithConstraints(Modifier.fillMaxSize()) {
+                        val noteListMaxHeight = minOf(160.dp, maxHeight / 2)
+                        Column(Modifier.fillMaxSize()) {
+                            Box(
+                                Modifier.weight(1f).fillMaxWidth()
+                                    .recalculateWindowInsets()
+                                    .imePadding()
+                                    .openTasksOnSwipe(openTasks),
                             ) {
-                                items(notes, key = { it.path }) { note ->
-                                    NoteRow(note, selected = note.path == path, enabled = !busy) {
-                                        if (note.path != path) leaveNote { selectedPath = note.path }
+                                editor(
+                                    path,
+                                    editorReset,
+                                    // A day without a note creates it from the editor area or the toolbar.
+                                    if (path == null && !loadingNotes) {
+                                        NewNoteActions(
+                                            create = { onCreate(selectedDate) },
+                                            createItem = ::createItem,
+                                        )
+                                    } else {
+                                        null
+                                    },
+                                    taskToReveal?.takeIf { it.path == path },
+                                    toolbarSwipeModifier,
+                                )
+                            }
+                            if (notes.size > 1) {
+                                LazyColumn(
+                                    modifier = Modifier.fillMaxWidth().heightIn(max = noteListMaxHeight)
+                                        .padding(horizontal = 16.dp),
+                                ) {
+                                    items(notes, key = { it.path }) { note ->
+                                        NoteRow(note, selected = note.path == path, enabled = !busy) {
+                                            if (note.path != path) leaveNote { selectedPath = note.path }
+                                        }
                                     }
                                 }
                             }
@@ -250,11 +374,16 @@ internal fun VaultOverview(
                     compact = compact,
                     active = compact == (calendarMode == VaultCalendarMode.Compact),
                     onSelect = { date ->
-                        if (date != selectedDate || (path != null && notes.none { it.path == path })) {
-                            leaveNote {
-                                selectedDay = date.toEpochDay()
-                                selectedPath = null
-                            }
+                        val selectDay = {
+                            selectedDay = date.toEpochDay()
+                            selectedPath = null
+                        }
+                        val changesDayOrNote = date != selectedDate || (path != null && notes.none { it.path == path })
+                        if (snsMode) {
+                            if (changesDayOrNote) selectDay()
+                            snsJumpDay = date.toEpochDay()
+                        } else if (changesDayOrNote) {
+                            leaveNote(selectDay)
                         }
                     },
                 )
@@ -271,44 +400,7 @@ internal fun VaultOverview(
                     onOpenTask = { task -> openTask(task) },
                 )
             },
-            toolbar = { toolbarGesture ->
-                // Keep the bottom bar slim: 40dp touch targets instead of the default 48dp.
-                CompositionLocalProvider(LocalMinimumInteractiveComponentSize provides 40.dp) {
-                    Row(
-                        modifier = toolbarGesture.fillMaxWidth()
-                            .padding(start = 12.dp, end = 4.dp, top = 12.dp, bottom = 4.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                    ) {
-                        IconButton(onClick = openTasks, modifier = Modifier.size(40.dp)) {
-                            Icon(
-                                painterResource(R.drawable.ic_vault_tasks),
-                                contentDescription = stringResource(R.string.vault_tasks),
-                                modifier = Modifier.size(24.dp),
-                            )
-                        }
-                        SyncSummary(
-                            directory, status, uploadStatus, readLastRemoteCheckAt, overview, Modifier.weight(1f),
-                        )
-                        val settingsColors = IconButtonDefaults.iconButtonColors()
-                        IconButton(
-                            onClick = { leaveNote(onSettings) },
-                            enabled = !busy,
-                            modifier = Modifier.size(40.dp),
-                            colors = if (keepEnabledIconColor) {
-                                settingsColors.copy(disabledContentColor = settingsColors.contentColor)
-                            } else {
-                                settingsColors
-                            },
-                        ) {
-                            Icon(
-                                painterResource(R.drawable.ic_vault_settings),
-                                contentDescription = stringResource(R.string.vault_sync_settings),
-                                modifier = Modifier.size(24.dp),
-                            )
-                        }
-                    }
-                }
-            },
+            toolbar = toolbar,
         )
     }
     afterDiscard?.let { action ->
@@ -719,6 +811,8 @@ private fun VaultOverviewPreviewContent(darkTheme: Boolean) {
                     )
                 }
             },
+            snsTimeline = { _, _, _, modifier -> Text(stringResource(R.string.vault_sns_empty), modifier) },
+            onComposePost = { _, _ -> },
             onClearEditorFocus = {},
             onLeave = { action, _ -> action() },
             onDiscard = {},
