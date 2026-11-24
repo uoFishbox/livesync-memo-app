@@ -165,15 +165,18 @@ internal class NoteRepository(private val database: NoteDatabase, private val cl
         post.appendReply(body, markdown, OffsetDateTime.now())
     }
 
+    suspend fun deleteSnsPost(connection: VaultConnection, post: SnsPost): SnsPostSaveResult =
+        changeSnsPost(connection, post, change = post::applyDeletion)
+
     private suspend fun changeSnsPost(
         connection: VaultConnection,
         post: SnsPost,
-        markdown: String,
+        markdown: String? = null,
         change: (String) -> String?,
     ): SnsPostSaveResult = database.withTransaction {
         val path = post.source.note.path
         require(connection.includes(path) && path.dailyNoteDate() != null)
-        if (!markdown.fitsVaultLimit()) return@withTransaction SnsPostSaveResult.TooLarge
+        if (markdown != null && !markdown.fitsVaultLimit()) return@withTransaction SnsPostSaveResult.TooLarge
         val current = dao.find(connection.scope, path) ?: return@withTransaction SnsPostSaveResult.Changed
         val body = change(current.body) ?: return@withTransaction SnsPostSaveResult.Changed
         if (body == current.body) return@withTransaction SnsPostSaveResult.Saved

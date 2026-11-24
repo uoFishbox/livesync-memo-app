@@ -82,6 +82,47 @@ class SnsPostsTest {
     }
 
     @Test
+    fun deletesOnlyTheSelectedPostAndRejectsStaleNotes() {
+        for (lineBreak in listOf("\n", "\r\n", "\r")) {
+            val block = listOf("~~~$POST_INFO", "投稿", "~~~").joinToString(lineBreak)
+            val before = listOf("# 日記", "", block, "").joinToString(lineBreak) + lineBreak
+            val after = "## メモ" + lineBreak + "本文"
+            val original = before + block + lineBreak + after
+            val selected = dailyNotePosts(listOf(DailyNoteBody("2026-11-23.md", original))).first()
+
+            assertEquals(before + after, selected.applyDeletion(original))
+            assertNull(selected.applyDeletion(before + after))
+            assertNull(selected.applyDeletion(original + lineBreak + "同期された変更"))
+
+            val standalone = dailyNotePosts(listOf(DailyNoteBody("2026-11-23.md", block))).single()
+            assertEquals("", standalone.applyDeletion(block))
+        }
+    }
+
+    @Test
+    fun keepsLaterContentInTheListItemWhenDeletingItsFirstPost() {
+        val body = "- ~~~$POST_INFO\n  投稿\n  ~~~\n  残す本文\n- 次の項目"
+        val post = dailyNotePosts(listOf(DailyNoteBody("2026-11-23.md", body))).single()
+
+        assertEquals("- \n  残す本文\n- 次の項目", post.applyDeletion(body))
+    }
+
+    @Test
+    fun deletesRepliesIndividuallyAndKeepsRepliesWhenDeletingTheirParent() {
+        val original = checkNotNull(appendSnsPost("", "親投稿", postTime))
+        val note = DailyNoteBody("2026-11-23.md", original)
+        val parent = dailyNotePosts(listOf(note)).single()
+        val body = checkNotNull(parent.appendReply(original, "返信", postTime.plusMinutes(1)))
+        val thread = snsThreads(dailyNotePosts(listOf(note.copy(body = body)))).single()
+        val reply = thread.replies.single()
+
+        val withoutReply = checkNotNull(reply.applyDeletion(body))
+        assertEquals(listOf("親投稿\n"), dailyNotePosts(listOf(note.copy(body = withoutReply))).map { it.markdown })
+        val withoutParent = checkNotNull(thread.post.applyDeletion(body))
+        assertEquals(listOf("返信\n"), dailyNotePosts(listOf(note.copy(body = withoutParent))).map { it.markdown })
+    }
+
+    @Test
     fun appendsRepliesToTheParentNoteAndShowsThemInChronologicalOrder() {
         val parentTimestamp = "2026-11-05T21:02:33.160+09:00"
         val parentBlock = "```wr $parentTimestamp\ntopic\n```"
@@ -107,6 +148,8 @@ class SnsPostsTest {
         val parentHtml = cache.render(thread.post).html
         val replyLink = """href="$SnsReplyScheme:${thread.post.actionId}" aria-label="返信"><svg"""
         assertTrue(parentHtml.contains(replyLink))
+        assertTrue(parentHtml.contains("""href="$SnsCopyScheme:${thread.post.actionId}">コピー</a>"""))
+        assertTrue(parentHtml.contains("""href="$SnsDeleteScheme:${thread.post.actionId}">削除</a>"""))
         assertEquals(listOf("reply1\n", "reply2\n"), thread.replies.map { it.markdown })
         for (reply in thread.replies) {
             val html = cache.render(reply).html
@@ -114,6 +157,8 @@ class SnsPostsTest {
             assertFalse(html.contains("replied:"))
             assertFalse(html.contains(parentTimestamp))
             assertFalse(html.contains(SnsReplyScheme))
+            assertTrue(html.contains("""href="$SnsCopyScheme:${reply.actionId}">コピー</a>"""))
+            assertTrue(html.contains("""href="$SnsDeleteScheme:${reply.actionId}">削除</a>"""))
             val time = """<time datetime="${reply.publishedAt}" data-epoch-second="${reply.publishedAt.toEpochSecond()}"></time>"""
             assertTrue(html.contains(time))
         }

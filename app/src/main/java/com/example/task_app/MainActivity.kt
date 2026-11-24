@@ -237,6 +237,7 @@ private fun VaultScreen(
                         onToggleTask = model::toggleSnsTask,
                         onEditPost = model::openSnsPostEditor,
                         onReplyToPost = model::openSnsReplyComposer,
+                        onDeletePost = model::deleteSnsPost,
                         onOpenNote = onOpenNote,
                         modifier = modifier,
                     )

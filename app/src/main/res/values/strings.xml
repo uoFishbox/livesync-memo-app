@@ -34,6 +34,8 @@
     <string name="vault_sns_reply_changed">返信先の投稿を特定できませんでした。投稿を開き直してください。</string>
     <string name="vault_sns_post_error">投稿を保存できませんでした。</string>
     <string name="vault_sns_edit_changed">デイリーノートが変更されました。投稿を開き直してください。</string>
+    <string name="vault_sns_delete_title">この投稿を削除しますか？</string>
+    <string name="vault_sns_delete_error">投稿を削除できませんでした。</string>
     <string name="vault_sync_settings">同期設定</string>
     <string name="vault_sync_details">同期の詳細</string>
     <string name="vault_sync_details_close">閉じる</string>

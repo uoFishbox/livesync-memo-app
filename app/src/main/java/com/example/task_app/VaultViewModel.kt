@@ -197,6 +197,23 @@ internal class VaultViewModel(application: Application) : AndroidViewModel(appli
         snsComposer = SnsComposerState(date, path, replyingTo = post)
     }
 
+    fun deleteSnsPost(post: SnsPost) {
+        val connection = connection ?: return
+        val path = post.source.note.path
+        if (!connection.includes(path)) return
+        val application = getApplication<Application>()
+        perform(application.getString(R.string.vault_sns_delete_error)) {
+            val result = localSave.withLock {
+                if (edit?.path == path) SnsPostSaveResult.Changed else repository.deleteSnsPost(connection, post)
+            }
+            when (result) {
+                SnsPostSaveResult.Saved -> upload()
+                SnsPostSaveResult.Changed -> error = application.getString(R.string.vault_sns_edit_changed)
+                SnsPostSaveResult.TooLarge -> error = application.getString(R.string.vault_note_size_error)
+            }
+        }
+    }
+
     fun updateSnsComposer(body: String) {
         if (!busy) snsComposer = snsComposer?.copy(body = body, error = null)
     }

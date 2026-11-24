@@ -1,6 +1,8 @@
 package com.example.task_app
 
 import android.content.ActivityNotFoundException
+import android.content.ClipData
+import android.content.ClipboardManager
 import android.content.Context
 import android.content.Intent
 import android.webkit.RenderProcessGoneDetail
@@ -13,6 +15,7 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
@@ -80,12 +83,14 @@ internal fun SnsTimeline(
     onToggleTask: (SnsTaskEdit) -> Unit,
     onEditPost: (SnsPost) -> Unit,
     onReplyToPost: (SnsPost) -> Unit,
+    onDeletePost: (SnsPost) -> Unit,
     onOpenNote: (String) -> Unit,
     modifier: Modifier = Modifier,
 ) {
     val dark = isSystemInDarkTheme()
     var limit by rememberSaveable { mutableIntStateOf(POSTS_PER_PAGE) }
     var scrollPosition by rememberSaveable { mutableIntStateOf(0) }
+    var postToDelete by remember(connection) { mutableStateOf<SnsPost?>(null) }
     val timeline by produceState<TimelineWindow?>(null, repository, connection, lifecycle) {
         val zone = ZoneId.systemDefault()
         val cache = SnsPostCache()
@@ -174,6 +179,7 @@ internal fun SnsTimeline(
                 onToggleTask = onToggleTask,
                 onEditPost = onEditPost,
                 onReplyToPost = onReplyToPost,
+                onDeletePost = { postToDelete = it },
                 onOpenNote = onOpenNote,
                 modifier = Modifier.fillMaxSize(),
             )
@@ -185,6 +191,25 @@ internal fun SnsTimeline(
                 },
             )
         }
+    }
+    postToDelete?.let { post ->
+        AlertDialog(
+            onDismissRequest = { postToDelete = null },
+            title = { Text(stringResource(R.string.vault_sns_delete_title)) },
+            confirmButton = {
+                TextButton(onClick = {
+                    postToDelete = null
+                    onDeletePost(post)
+                }) {
+                    Text(stringResource(R.string.vault_delete))
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = { postToDelete = null }) {
+                    Text(stringResource(R.string.vault_cancel))
+                }
+            },
+        )
     }
 }
 
@@ -200,6 +225,7 @@ private fun TimelineWebView(
     onToggleTask: (SnsTaskEdit) -> Unit,
     onEditPost: (SnsPost) -> Unit,
     onReplyToPost: (SnsPost) -> Unit,
+    onDeletePost: (SnsPost) -> Unit,
     onOpenNote: (String) -> Unit,
     modifier: Modifier,
 ) {
@@ -209,6 +235,7 @@ private fun TimelineWebView(
     val toggleTask by rememberUpdatedState(onToggleTask)
     val editPost by rememberUpdatedState(onEditPost)
     val replyToPost by rememberUpdatedState(onReplyToPost)
+    val deletePost by rememberUpdatedState(onDeletePost)
     val openNote by rememberUpdatedState(onOpenNote)
     if (failed) {
         Column(Modifier.padding(16.dp)) {
@@ -234,6 +261,7 @@ private fun TimelineWebView(
                     onToggleTask = { toggleTask(it) },
                     onEditPost = { editPost(it) },
                     onReplyToPost = { replyToPost(it) },
+                    onDeletePost = { deletePost(it) },
                     onOpenNote = { openNote(it) },
                     onFailure = { failed = true },
                 )
@@ -254,6 +282,7 @@ private class TimelineView(
     private val onToggleTask: (SnsTaskEdit) -> Unit,
     private val onEditPost: (SnsPost) -> Unit,
     private val onReplyToPost: (SnsPost) -> Unit,
+    private val onDeletePost: (SnsPost) -> Unit,
     private val onOpenNote: (String) -> Unit,
     onFailure: () -> Unit,
 ) : WebView(context) {
@@ -289,6 +318,14 @@ private class TimelineView(
                     applied?.postsByActionId?.get(url.encodedSchemeSpecificPart)?.let { onOpenNote(it.source.note.path) }
                 } else if (url.scheme == SnsReplyScheme) {
                     applied?.postsByActionId?.get(url.encodedSchemeSpecificPart)?.let(onReplyToPost)
+                } else if (url.scheme == SnsCopyScheme) {
+                    applied?.postsByActionId?.get(url.encodedSchemeSpecificPart)?.let { post ->
+                        context.getSystemService(ClipboardManager::class.java)?.setPrimaryClip(
+                            ClipData.newPlainText(context.getString(R.string.app_name), post.markdown),
+                        )
+                    }
+                } else if (url.scheme == SnsDeleteScheme) {
+                    applied?.postsByActionId?.get(url.encodedSchemeSpecificPart)?.let(onDeletePost)
                 } else if (url.scheme == SnsTaskScheme) {
                     applied?.tasks?.get(url.toString())?.let(onToggleTask)
                 } else if ((url.scheme == "https" || url.scheme == "http") && url.host != null) {
@@ -340,12 +377,24 @@ private class TimelineView(
                 const feed = document.querySelector('main');
                 while (feed.childElementCount > $firstChange) feed.lastElementChild.remove();
                 feed.insertAdjacentHTML('beforeend', $html);
-                feed.onclick = (event) => {
+                document.onclick = (event) => {
                     const target = event.target;
-                    if (event.defaultPrevented || target.closest('a, input') ||
+                    const selectedMenu = target.closest('.post-menu > summary')?.parentElement;
+                    for (const menu of feed.querySelectorAll('.post-menu[open]')) {
+                        if (menu !== selectedMenu) menu.open = false;
+                    }
+                    if (event.defaultPrevented || target.closest('a, input, .post-menu') ||
                         getSelection()?.isCollapsed === false) return;
                     const editUrl = target.closest('article')?.dataset.editUrl;
                     if (editUrl) location.href = editUrl;
+                };
+                feed.onkeydown = (event) => {
+                    if (event.key !== 'Escape') return;
+                    const menu = feed.querySelector('.post-menu[open]');
+                    if (!menu) return;
+                    menu.open = false;
+                    menu.querySelector('summary').focus();
+                    event.preventDefault();
                 };
                 const times = feed.querySelectorAll('time[data-epoch-second]');
                 const refreshTimes = () => {
@@ -420,7 +469,18 @@ private fun timelinePage(dark: Boolean): String = """
                   border-radius: 14px; margin-block-end: 8px; padding: 12px;
                   content-visibility: auto; contain-intrinsic-size: auto 120px; }
         .restoring article { content-visibility: visible; }
-        .post-note { display: inline-block; }
+        .post-header { display: flex; align-items: center; justify-content: space-between; }
+        .post-header time { color: var(--muted); font-size: 13px; }
+        .post-menu { position: relative; margin-inline-start: auto; }
+        article:has(.post-menu[open]) { content-visibility: visible; position: relative; z-index: 1; }
+        .post-menu > summary { display: grid; place-items: center; list-style: none;
+                               width: 44px; height: 44px; border-radius: 50%; cursor: pointer; }
+        .post-menu > summary::-webkit-details-marker { display: none; }
+        .post-menu > summary:active, .post-menu-items a:active { background: var(--border); }
+        .post-menu-items { position: absolute; inset-inline-end: 0; inset-block-start: 100%;
+                           background: var(--background); border: 1px solid var(--border);
+                           border-radius: 8px; overflow: hidden; white-space: nowrap; }
+        .post-menu-items a { display: block; padding: 10px 16px; text-decoration: none; }
         .post-reply { display: inline-flex; align-items: center; justify-content: center;
                       width: 28px; height: 28px; border-radius: 50%;
                       -webkit-tap-highlight-color: transparent; }
@@ -429,7 +489,6 @@ private fun timelinePage(dark: Boolean): String = """
         .post-reply:active svg { opacity: 1; }
         .post-replies { margin-inline-start: 12px; padding-inline-start: 12px;
                         border-inline-start: 2px solid var(--border); }
-        time { display: block; margin-block-end: 6px; color: var(--muted); font-size: 13px; }
         .post-body > :first-child { margin-block-start: 0; }
         .post-body > :last-child { margin-block-end: 0; }
         p, ul, ol, pre, blockquote { margin-block: .5em; }

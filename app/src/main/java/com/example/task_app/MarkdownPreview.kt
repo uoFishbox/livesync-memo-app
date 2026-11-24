@@ -151,6 +151,7 @@ internal data class SnsPost(
     val openingIndex: Int,
     val closingIndex: Int,
     val closingLine: Int,
+    private val retainedListPrefixEnd: Int?,
 ) {
     val actionId: String
         get() = "${source.linkId}/$openingIndex"
@@ -162,6 +163,15 @@ internal data class SnsPost(
         if (currentPosts.count { it.reply == null && it.timestamp == timestamp } != 1) return null
         val metadata = SnsReply(publishedAt.toLocalDate(), timestamp)
         return appendSnsPost(body, metadata.header + markdown, publishedAt)
+    }
+
+    fun applyDeletion(body: String): String? {
+        if (body != source.note.body) return null
+        val closingLineEnd = source.lineEnds[closingLine]
+        retainedListPrefixEnd?.let { return body.removeRange(it, closingLineEnd) }
+        val start = source.lineEnds.getOrNull(firstContentLine - 2)?.let { lineStartAfter(body, it) } ?: 0
+        val end = if (closingLineEnd < body.length) lineStartAfter(body, closingLineEnd) else body.length
+        return body.removeRange(start, end)
     }
 
     fun applyEdit(body: String, markdown: String): String? {
@@ -224,6 +234,8 @@ internal const val SnsTaskScheme = "taskapp-task"
 internal const val SnsEditScheme = "taskapp-post"
 internal const val SnsNoteScheme = "taskapp-note"
 internal const val SnsReplyScheme = "taskapp-reply"
+internal const val SnsCopyScheme = "taskapp-copy"
+internal const val SnsDeleteScheme = "taskapp-delete"
 
 internal data class SnsPostPreview(val html: String, val tasks: Map<String, SnsTaskEdit>)
 
@@ -314,7 +326,7 @@ internal class SnsPostCache {
         val preview = renderSnsPost(post)
         val card = preview.copy(html = buildString {
             val id = post.actionId
-            append("<article data-edit-url=\"$SnsEditScheme:$id\">")
+            append("<article data-edit-url=\"$SnsEditScheme:$id\"><header class=\"post-header\">")
             if (post.reply == null) {
                 append("<a class=\"post-note\" href=\"$SnsNoteScheme:$id\">")
             }
@@ -322,6 +334,21 @@ internal class SnsPostCache {
             append("\" data-epoch-second=\"").append(post.publishedAt.toEpochSecond())
             append("\"></time>")
             if (post.reply == null) append("</a>")
+            append(
+                """<details class="post-menu">
+                    <summary aria-label="投稿メニュー">
+                        <svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24"
+                             fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"
+                             stroke-linejoin="round" aria-hidden="true" focusable="false">
+                            <circle cx="12" cy="12" r="1"/><circle cx="19" cy="12" r="1"/><circle cx="5" cy="12" r="1"/>
+                        </svg>
+                    </summary>
+                    <div class="post-menu-items">
+                        <a href="$SnsCopyScheme:$id">コピー</a>
+                        <a href="$SnsDeleteScheme:$id">削除</a>
+                    </div>
+                </details></header>""",
+            )
             append("<div class=\"post-body\">").append(preview.html).append("</div>")
             if (post.reply == null) {
                 append("<a class=\"post-reply\" href=\"$SnsReplyScheme:$id\" aria-label=\"返信\">")
@@ -400,9 +427,17 @@ private fun postsIn(note: DailyNoteBody): List<SnsPost> = buildList {
             if (markdown.isBlank()) return
             val opening = block.sourceSpans.firstOrNull() ?: return
             val closing = block.sourceSpans.last()
+            // Keep a list marker on the opening line when the item has content after the post.
+            val remainingItem = generateSequence<Node>(block) { it.parent }
+                .filterIsInstance<ListItem>()
+                .firstOrNull {
+                    it.sourceSpans.firstOrNull()?.lineIndex == opening.lineIndex &&
+                        (it.sourceSpans.lastOrNull()?.lineIndex ?: -1) > closing.lineIndex
+                }
+            val retainedListPrefixEnd = remainingItem?.firstChild?.sourceSpans?.firstOrNull()?.inputIndex
             add(SnsPost(
                 publishedAt, timestamp, markdown, reply, source, opening.lineIndex + 1,
-                opening.inputIndex, closing.inputIndex, closing.lineIndex,
+                opening.inputIndex, closing.inputIndex, closing.lineIndex, retainedListPrefixEnd,
             ))
         }
     })
