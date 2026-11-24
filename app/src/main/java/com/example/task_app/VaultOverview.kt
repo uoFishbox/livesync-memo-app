@@ -135,10 +135,13 @@ internal fun VaultOverview(
 
     val today = currentDate()
     var selectedDay by rememberSaveable { mutableStateOf(today.toEpochDay()) }
+    // Keep the note and SNS panel on their current day until the timeline closes.
+    var timelineDay by rememberSaveable { mutableStateOf<Long?>(null) }
     var calendarJumpRequest by remember { mutableIntStateOf(0) }
     var showDateJump by rememberSaveable { mutableStateOf(false) }
-    val selectedDate = LocalDate.ofEpochDay(selectedDay)
-    val notes = overview?.dates?.get(selectedDate).orEmpty()
+    val selectedDate = LocalDate.ofEpochDay(timelineDay ?: selectedDay)
+    val editorDate = LocalDate.ofEpochDay(selectedDay)
+    val notes = overview?.dates?.get(editorDate).orEmpty()
     var selectedPath by rememberSaveable { mutableStateOf<String?>(null) }
     val path = editedPath ?: selectedPath ?: notes.firstOrNull()?.path
     var taskToReveal by remember { mutableStateOf<TaskLocation?>(null) }
@@ -150,7 +153,7 @@ internal fun VaultOverview(
     var calendarMode by rememberSaveable { mutableStateOf(VaultCalendarMode.Compact) }
     var snsMode by rememberSaveable { mutableStateOf(true) }
     var returnToSns by rememberSaveable { mutableStateOf(false) }
-    var snsJumpDay by rememberSaveable(snsMode) { mutableStateOf<Long?>(null) }
+    var snsJumpDay by rememberSaveable { mutableStateOf<Long?>(null) }
     var openingTimeline by remember { mutableStateOf(false) }
     val focusManager = LocalFocusManager.current
     val keyboard = LocalSoftwareKeyboardController.current
@@ -159,27 +162,52 @@ internal fun VaultOverview(
         onLeave(action) { afterDiscard = action }
     }
 
+    fun changesDayOrNote(day: Long): Boolean =
+        day != selectedDay || (path != null && notes.none { it.path == path })
+
+    fun applySelectedDay(day: Long, changesDayOrNote: Boolean) {
+        if (changesDayOrNote) {
+            selectedDay = day
+            selectedPath = null
+        }
+        if (snsMode) snsJumpDay = day
+    }
+
+    fun applyTimelineSelection() {
+        val day = timelineDay ?: return
+        applySelectedDay(day, changesDayOrNote(day))
+        timelineDay = null
+    }
+
     fun selectDate(date: LocalDate, recenterCalendar: Boolean = false) {
         val day = date.toEpochDay()
-        val changesDayOrNote = date != selectedDate || (path != null && notes.none { it.path == path })
-        val navigate: () -> Unit = {
-            if (changesDayOrNote) {
-                selectedDay = day
-                selectedPath = null
-            }
+        if (calendarMode == VaultCalendarMode.Timeline) {
+            timelineDay = day
             if (recenterCalendar) calendarJumpRequest++
-            if (snsMode) snsJumpDay = day
+            return
         }
-        if (changesDayOrNote && !snsMode) leaveNote(navigate) else navigate()
+
+        val changesSelection = changesDayOrNote(day)
+        val navigate: () -> Unit = {
+            applySelectedDay(day, changesSelection)
+            if (recenterCalendar) calendarJumpRequest++
+        }
+        if (changesSelection && !snsMode) leaveNote(navigate) else navigate()
     }
 
     fun goToToday() = selectDate(currentDate(), recenterCalendar = true)
 
+    fun hideSns() {
+        snsMode = false
+        snsJumpDay = null
+    }
+
     fun openNote(notePath: String) {
-        notePath.dailyNoteDate()?.let { selectedDay = it.toEpochDay() }
+        selectedDay = notePath.dailyNoteDate()?.toEpochDay() ?: timelineDay ?: selectedDay
+        timelineDay = null
         selectedPath = notePath
         if (calendarMode == VaultCalendarMode.Timeline) calendarMode = VaultCalendarMode.Month
-        snsMode = false
+        hideSns()
     }
 
     fun openTask(task: TaskLocation, onOpened: () -> Unit = {}) {
@@ -197,13 +225,15 @@ internal fun VaultOverview(
         calendarMode = VaultCalendarMode.Compact
         returnToSns = false
         snsMode = true
+        applyTimelineSelection()
     }
 
-    fun createItem(task: Boolean) = onCreateItem(selectedDate, task)
+    fun createItem(task: Boolean) = onCreateItem(editorDate, task)
 
     fun changeCalendarMode(mode: VaultCalendarMode) {
         if (busy || openingTimeline || mode == calendarMode) return
         if (mode != VaultCalendarMode.Timeline) {
+            applyTimelineSelection()
             calendarMode = mode
             return
         }
@@ -228,7 +258,7 @@ internal fun VaultOverview(
     BackHandler {
         when {
             calendarMode == VaultCalendarMode.Timeline -> changeCalendarMode(VaultCalendarMode.Month)
-            snsMode -> snsMode = false
+            snsMode -> hideSns()
             returnToSns -> leaveNote(::showSns)
             else -> leaveNote(onExit)
         }
@@ -277,7 +307,7 @@ internal fun VaultOverview(
                         )
                     }
                     TodayButton(
-                        daysFromToday = selectedDay - today.toEpochDay(),
+                        daysFromToday = selectedDate.toEpochDay() - today.toEpochDay(),
                         enabled = !busy && !openingTimeline,
                         keepEnabledColors = keepEnabledIconColor,
                         onClick = ::goToToday,
@@ -296,7 +326,7 @@ internal fun VaultOverview(
                                 if (open) {
                                     leaveNote(::showSns)
                                 } else {
-                                    snsMode = false
+                                    hideSns()
                                 }
                             },
                             enabled = !busy && !openingTimeline,
@@ -359,7 +389,7 @@ internal fun VaultOverview(
                             )
                         }
                         FloatingActionButton(
-                            onClick = { onComposePost(selectedDate, path) },
+                            onClick = { onComposePost(editorDate, path) },
                             modifier = Modifier.align(Alignment.BottomEnd).padding(16.dp),
                             shape = CircleShape,
                         ) {
@@ -385,7 +415,7 @@ internal fun VaultOverview(
                                     // A day without a note creates it from the editor area or the toolbar.
                                     if (path == null && !loadingNotes) {
                                         NewNoteActions(
-                                            create = { onCreate(selectedDate) },
+                                            create = { onCreate(editorDate) },
                                             createItem = ::createItem,
                                         )
                                     } else {
@@ -427,7 +457,7 @@ internal fun VaultOverview(
             timeline = {
                 VaultDayTimeline(
                     date = selectedDate,
-                    notes = notes,
+                    notes = overview?.dates?.get(selectedDate).orEmpty(),
                     tasks = overview?.tasks.orEmpty(),
                     loading = loadingNotes,
                     busy = busy,
