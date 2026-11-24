@@ -125,10 +125,18 @@ internal object SnsLinkPreviews {
         .readTimeout(4, TimeUnit.SECONDS)
         .build()
 
+    fun cached(links: Set<HttpUrl>): Map<HttpUrl, SnsLinkPreview?> = synchronized(lock) {
+        buildMap {
+            for (link in links) {
+                findCached(link.previewRequestUrl())?.let { put(link, it.preview) }
+            }
+        }
+    }
+
     suspend fun get(link: HttpUrl): SnsLinkPreview? {
         val url = link.previewRequestUrl()
         val request = synchronized(lock) {
-            cache[url]?.takeIf { it.expiresAt - System.nanoTime() > 0 }?.let { return it.preview }
+            findCached(url)?.let { return it.preview }
             pending.getOrPut(url) {
                 scope.async {
                     try {
@@ -150,6 +158,9 @@ internal object SnsLinkPreviews {
         }
         return request.await()
     }
+
+    private fun findCached(url: HttpUrl): Cached? =
+        cache[url]?.takeIf { it.expiresAt - System.nanoTime() > 0 }
 
     fun thumbnail(image: HttpUrl): SnsLinkThumbnail? =
         fetch(image.previewRequestUrl(), "image/*") { response ->

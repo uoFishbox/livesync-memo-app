@@ -59,9 +59,11 @@ import org.json.JSONObject
 private const val POSTS_PER_PAGE = 20
 private const val MAX_ACTIVE_LINK_PREVIEWS = 4
 
+private data class TimelineSection(val html: String, val links: Set<HttpUrl>)
+
 private data class TimelineWindow(
     val limit: Int,
-    val posts: List<String>,
+    val posts: List<TimelineSection>,
     val dates: List<LocalDate>,
     val tasks: Map<String, SnsTaskEdit>,
     val postsByActionId: Map<String, SnsPost>,
@@ -114,14 +116,16 @@ internal fun SnsTimeline(
                     val visibleThreads = threads.take(currentLimit)
                     val tasks = mutableMapOf<String, SnsTaskEdit>()
                     val postsByActionId = mutableMapOf<String, SnsPost>()
-                    fun render(post: SnsPost): String {
-                        postsByActionId[post.actionId] = post
-                        val preview = cache.render(post)
-                        tasks.putAll(preview.tasks)
-                        return preview.html
-                    }
-                    val html = visibleThreads.map { thread ->
-                        buildString {
+                    val posts = visibleThreads.map { thread ->
+                        val links = linkedSetOf<HttpUrl>()
+                        fun render(post: SnsPost): String {
+                            postsByActionId[post.actionId] = post
+                            val preview = cache.render(post)
+                            tasks.putAll(preview.tasks)
+                            links.addAll(preview.links)
+                            return preview.html
+                        }
+                        val html = buildString {
                             append("<section>").append(render(thread.post))
                             if (thread.replies.isNotEmpty()) {
                                 append("<div class=\"post-replies\">")
@@ -130,9 +134,10 @@ internal fun SnsTimeline(
                             }
                             append("</section>")
                         }
+                        TimelineSection(html, links)
                     }
                     val dates = visibleThreads.map { it.latestActivityAt.atZoneSameInstant(zone).toLocalDate() }
-                    TimelineWindow(currentLimit, html, dates, tasks, postsByActionId, threads.size > currentLimit)
+                    TimelineWindow(currentLimit, posts, dates, tasks, postsByActionId, threads.size > currentLimit)
                 }
                 .flowOn(Dispatchers.Default)
                 .collect { value = it }
@@ -297,7 +302,7 @@ private class TimelineView(
     private var requested: TimelineWindow? = null
     private var requestedJump: TimelineJump? = null
     private var applied: TimelineWindow? = null
-    private var sentPosts: List<String> = emptyList()
+    private var sentPosts: List<TimelineSection> = emptyList()
     private var scrollToRestore = initialScroll
     private val previewScope = CoroutineScope(Dispatchers.Main.immediate)
     private val loadingLinks = mutableSetOf<HttpUrl>()
@@ -395,7 +400,13 @@ private class TimelineView(
         while (firstChange < sharedSize && sentPosts[firstChange] == window.posts[firstChange]) {
             firstChange++
         }
-        val html = JSONObject.quote(window.posts.subList(firstChange, window.posts.size).joinToString(""))
+        val updatedPosts = window.posts.subList(firstChange, window.posts.size)
+        val html = JSONObject.quote(updatedPosts.joinToString("") { it.html })
+        val cachedPreviews = JSONObject()
+        val updatedLinks = updatedPosts.flatMapTo(mutableSetOf()) { it.links }
+        for ((url, preview) in SnsLinkPreviews.cached(updatedLinks)) {
+            cachedPreviews.put(url.toString(), preview?.toJson() ?: JSONObject.NULL)
+        }
         sentPosts = window.posts
         val restoreScroll = scrollToRestore
         val jump = requestedJump
@@ -403,9 +414,46 @@ private class TimelineView(
         evaluateJavascript(
             """
             (() => {
+                window.snsRenderLinkPreview ??= (slot, data) => {
+                    if (!data) {
+                        slot.remove();
+                        return;
+                    }
+                    const card = document.createElement('a');
+                    card.className = 'post-link-card';
+                    card.href = slot.dataset.previewUrl;
+                    if (data.image) {
+                        const image = document.createElement('img');
+                        image.alt = '';
+                        image.loading = 'lazy';
+                        image.addEventListener('error', () => image.remove(), {once: true});
+                        image.src = data.image;
+                        card.append(image);
+                    }
+                    const body = document.createElement('span');
+                    body.className = 'post-link-info';
+                    for (const field of ['title', 'description', 'site']) {
+                        if (!data[field]) continue;
+                        const text = document.createElement('span');
+                        text.className = 'post-link-' + field;
+                        text.textContent = data[field];
+                        body.append(text);
+                    }
+                    card.append(body);
+                    slot.replaceWith(card);
+                };
                 const feed = document.querySelector('main');
                 while (feed.childElementCount > $firstChange) feed.lastElementChild.remove();
                 feed.insertAdjacentHTML('beforeend', $html);
+                const previews = $cachedPreviews;
+                if (Object.keys(previews).length > 0) {
+                    for (let index = $firstChange; index < feed.childElementCount; index++) {
+                        for (const slot of feed.children[index].querySelectorAll('.post-link-slot')) {
+                            const data = previews[slot.dataset.previewUrl];
+                            if (data !== undefined) window.snsRenderLinkPreview(slot, data);
+                        }
+                    }
+                }
                 document.onclick = (event) => {
                     const target = event.target;
                     const selectedMenu = target.closest('.post-menu > summary')?.parentElement;
@@ -533,53 +581,29 @@ private class TimelineView(
     }
 
     private fun showLinkPreview(url: HttpUrl, preview: SnsLinkPreview?) {
-        val data = preview?.let {
-            val thumbnail = it.image?.let { image ->
-                HttpUrl.Builder().scheme("https").host(SNS_THUMBNAIL_HOST)
-                    .addPathSegment("thumbnail").addQueryParameter("url", image.toString()).build()
-            }
-            JSONObject().put("title", it.title).put("description", it.description)
-                .put("site", it.siteName).put("image", thumbnail?.toString())
-        }
         val key = JSONObject.quote(url.toString())
+        val data = preview?.toJson()
         evaluateJavascript(
             """
             (() => {
                 const url = $key;
                 const data = $data;
                 for (const slot of document.querySelectorAll('.post-link-slot')) {
-                    if (slot.dataset.previewUrl !== url) continue;
-                    if (!data) {
-                        slot.remove();
-                        continue;
-                    }
-                    const card = document.createElement('a');
-                    card.className = 'post-link-card';
-                    card.href = url;
-                    if (data.image) {
-                        const image = document.createElement('img');
-                        image.alt = '';
-                        image.loading = 'lazy';
-                        image.addEventListener('error', () => image.remove(), {once: true});
-                        image.src = data.image;
-                        card.append(image);
-                    }
-                    const body = document.createElement('span');
-                    body.className = 'post-link-info';
-                    for (const field of ['title', 'description', 'site']) {
-                        if (!data[field]) continue;
-                        const text = document.createElement('span');
-                        text.className = 'post-link-' + field;
-                        text.textContent = data[field];
-                        body.append(text);
-                    }
-                    card.append(body);
-                    slot.replaceWith(card);
+                    if (slot.dataset.previewUrl === url) window.snsRenderLinkPreview(slot, data);
                 }
             })()
             """.trimIndent(),
             null,
         )
+    }
+
+    private fun SnsLinkPreview.toJson(): JSONObject {
+        val thumbnail = image?.let {
+            HttpUrl.Builder().scheme("https").host(SNS_THUMBNAIL_HOST)
+                .addPathSegment("thumbnail").addQueryParameter("url", it.toString()).build()
+        }
+        return JSONObject().put("title", title).put("description", description)
+            .put("site", siteName).put("image", thumbnail?.toString())
     }
 
     override fun onWindowVisibilityChanged(visibility: Int) {
