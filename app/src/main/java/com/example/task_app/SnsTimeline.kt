@@ -650,6 +650,7 @@ private fun timelinePage(dark: Boolean): String = """
                   content-visibility: auto; contain-intrinsic-size: auto 120px; }
         .restoring article { content-visibility: visible; }
         .post-header time { color: var(--muted); font-size: 13px; }
+        .post-header > .post-note { text-decoration: none; }
         .post-actions { display: flex; align-items: center; }
         .post-menu { position: relative; margin-inline-start: auto; }
         article:has(.post-menu[open]) { content-visibility: visible; position: relative; z-index: 1; }
