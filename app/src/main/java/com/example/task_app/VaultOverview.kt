@@ -423,7 +423,6 @@ internal fun VaultOverview(
                     active = compact == (calendarMode == VaultCalendarMode.Compact),
                     calendarJumpRequest = calendarJumpRequest,
                     onSelect = { date -> selectDate(date) },
-                    onGoToToday = ::goToToday,
                 )
             },
             timeline = {

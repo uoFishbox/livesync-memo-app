@@ -111,7 +111,6 @@ internal fun VaultCalendar(
     active: Boolean,
     calendarJumpRequest: Int,
     onSelect: (LocalDate) -> Unit,
-    onGoToToday: () -> Unit,
 ) {
     val interactive = !busy && active
     if (compact) {
@@ -178,7 +177,6 @@ internal fun VaultCalendar(
                 pagerState = pagerState,
                 busy = !interactive,
                 keepEnabledIconColor = keepEnabledIconColor && active,
-                onGoToToday = onGoToToday,
             )
             HorizontalPager(
                 state = pagerState,
@@ -206,7 +204,6 @@ private fun CalendarMonthHeader(
     pagerState: PagerState,
     busy: Boolean,
     keepEnabledIconColor: Boolean,
-    onGoToToday: () -> Unit,
 ) {
     val coroutineScope = rememberCoroutineScope()
     val page = pagerState.currentPage
@@ -262,16 +259,6 @@ private fun CalendarMonthHeader(
                     stringResource(R.string.vault_calendar_month, month.year, month.monthValue),
                     style = MaterialTheme.typography.titleMedium,
                     textAlign = TextAlign.Center,
-                )
-            }
-            IconButton(
-                onClick = onGoToToday,
-                enabled = canNavigate,
-                colors = navigationIconColors,
-            ) {
-                Icon(
-                    painterResource(R.drawable.ic_vault_today),
-                    contentDescription = stringResource(R.string.vault_calendar_go_to_today),
                 )
             }
         }
