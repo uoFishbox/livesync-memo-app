@@ -165,10 +165,10 @@ window.NoteEditor = {
             scrollIntoView: true,
         })
     },
-    insertImageMarkdown(session, markdown) {
+    insertText(session, text) {
         if (displayedSession !== session || paused || view.state.readOnly) return false
         view.dispatch({
-            ...view.state.replaceSelection(markdown + '\n'),
+            ...view.state.replaceSelection(text),
             userEvent: 'input.paste',
             scrollIntoView: true,
         })

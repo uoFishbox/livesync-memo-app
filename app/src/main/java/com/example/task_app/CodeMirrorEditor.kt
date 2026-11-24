@@ -16,7 +16,7 @@ import androidx.annotation.StringRes
 import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.size
 import androidx.compose.material3.CircularProgressIndicator
@@ -32,6 +32,7 @@ import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
@@ -93,8 +94,8 @@ internal class EditorInput {
 
     suspend fun captureLatestBody(): String? = editor?.captureLatestBody()
 
-    suspend fun insertImageMarkdown(document: EditorDocument, markdown: String): Boolean =
-        editor?.insertImageMarkdown(document, markdown) == true
+    suspend fun insertText(document: EditorDocument, text: String): Boolean =
+        editor?.insertText(document, text) == true
 
     fun resume() {
         editor?.resumeInput()
@@ -145,7 +146,7 @@ internal fun CodeMirrorEditor(
     hidden: Boolean,
     // The selected day has no note yet: the editor area stays empty and its buttons create one.
     noNote: Boolean = false,
-    gyazoEnabled: Boolean = true,
+    insertionEnabled: Boolean = true,
     // Set once the note may be created; null while the day's notes are still unknown.
     newNote: NewNoteActions? = null,
     placeholder: String? = null,
@@ -222,7 +223,7 @@ internal fun CodeMirrorEditor(
             CompositionLocalProvider(
                 LocalMinimumInteractiveComponentSize provides EDITOR_COMMAND_SIZE,
             ) {
-                Row(
+                FlowRow(
                     toolbarSwipeModifier.fillMaxWidth(),
                     horizontalArrangement = Arrangement.spacedBy(EDITOR_COMMAND_GAP),
                 ) {
@@ -265,7 +266,10 @@ internal fun CodeMirrorEditor(
                         colors = colors,
                         onClick = { editor?.insertTimeTrigger(document) },
                     )
-                    GyazoPhotoButton(document, editorInput, gyazoEnabled, defaultColors)
+                    key(document) {
+                        InsertLocationButton(document, editorInput, insertionEnabled, defaultColors)
+                    }
+                    GyazoPhotoButton(document, editorInput, insertionEnabled, defaultColors)
                 }
             }
         }
@@ -607,13 +611,13 @@ internal class NoteEditorWebView(
     fun insertTimeTrigger(document: EditorDocument?) =
         runEditCommand(document) { session -> "NoteEditor.insertTimeTrigger($session)" }
 
-    suspend fun insertImageMarkdown(document: EditorDocument, markdown: String): Boolean {
+    suspend fun insertText(document: EditorDocument, text: String): Boolean {
         val snapshot = displayed ?: return false
         if (snapshot.document != document || !isCurrentEditor(snapshot)) return false
         return withTimeoutOrNull(EDITOR_READY_TIMEOUT_MS) {
             suspendCancellableCoroutine { continuation ->
                 evaluateJavascript(
-                    "NoteEditor.insertImageMarkdown(${snapshot.session},${JSONObject.quote(markdown)})",
+                    "NoteEditor.insertText(${snapshot.session},${JSONObject.quote(text)})",
                 ) { result -> continuation.resume(result == "true") }
             }
         } == true

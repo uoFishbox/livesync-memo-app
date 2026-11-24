@@ -110,7 +110,7 @@ internal fun GyazoPhotoButton(
                     snapshotFlow { editorInput.readyDocument }.first { it != null }
                 }
                 if (ready != target || currentDocument != target || !canInsert ||
-                    !editorInput.insertImageMarkdown(target, markdown)
+                    !editorInput.insertText(target, markdown + "\n")
                 ) {
                     notify(R.string.gyazo_copied_only)
                 }

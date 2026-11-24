@@ -97,6 +97,12 @@
     <string name="vault_editor_indent">インデントを増やす</string>
     <string name="vault_editor_outdent">インデントを減らす</string>
     <string name="vault_editor_insert_time">時刻を入力</string>
+    <string name="vault_editor_insert_location">現在地のリンクを挿入</string>
+    <string name="vault_editor_cancel_location">現在地の取得をキャンセル</string>
+    <string name="vault_editor_location_permission_denied">現在地の挿入には正確な位置情報の許可が必要です。</string>
+    <string name="vault_editor_location_button_unavailable">位置情報の許可画面を開けませんでした。</string>
+    <string name="vault_editor_location_unavailable">正確な現在地を取得できませんでした。</string>
+    <string name="vault_editor_location_insert_failed">エディタに現在地のリンクを挿入できませんでした。</string>
     <string name="vault_save">保存</string>
     <string name="vault_saving">保存中</string>
     <string name="vault_retry">再送</string>

@@ -162,7 +162,7 @@ internal fun SnsComposerDialog(
                 taskToReveal = null,
                 toolbarSwipeModifier = Modifier,
                 hidden = false,
-                gyazoEnabled = canEdit,
+                insertionEnabled = canEdit,
                 showVerticalScrollBar = sheetState.currentValue == SheetValue.Expanded &&
                     sheetState.targetValue == SheetValue.Expanded && !dismissing && !composer.finished,
                 placeholder = stringResource(placeholder),

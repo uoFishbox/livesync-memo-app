@@ -52,7 +52,7 @@ internal fun VaultEditor(
                 hidden = conflict != null || removed,
                 // A day without a note keeps the toolbar, so its first item can create the note.
                 noNote = path == null,
-                gyazoEnabled = !model.busy,
+                insertionEnabled = !model.busy,
                 newNote = newNote,
                 taskToReveal = taskToReveal,
                 editorFocus = editorFocus,
