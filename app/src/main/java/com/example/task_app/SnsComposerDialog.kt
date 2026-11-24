@@ -30,6 +30,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.RectangleShape
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.platform.LocalView
@@ -88,6 +89,8 @@ internal fun SnsComposerDialog(
         },
         scrimColor = scrim.copy(alpha = scrim.alpha * (1f - exitProgress.value)),
         sheetGesturesEnabled = canEdit && composer.body.isBlank(),
+        dragHandle = null,
+        shape = RectangleShape,
         containerColor = MaterialTheme.colorScheme.surface,
         properties = ModalBottomSheetProperties(
             shouldDismissOnBackPress = canEdit,
@@ -110,7 +113,10 @@ internal fun SnsComposerDialog(
             }
         }
 
-        Column(Modifier.fillMaxSize().padding(horizontal = 20.dp)) {
+        Column(
+            Modifier.fillMaxSize()
+                .padding(start = 20.dp, top = 8.dp, end = 20.dp),
+        ) {
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.SpaceBetween,
