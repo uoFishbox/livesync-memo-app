@@ -37,6 +37,8 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
+import java.time.LocalDate
+import java.time.temporal.ChronoUnit
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -150,14 +152,18 @@ internal fun SnsComposerDialog(
 
             composer.error?.let { VaultError(it, Modifier.padding(bottom = 12.dp)) }
             HorizontalDivider()
-            val date = stringResource(
-                R.string.vault_calendar_date,
-                composer.date.year,
-                composer.date.monthValue,
-                composer.date.dayOfMonth,
-            )
+            val daysFromToday = ChronoUnit.DAYS.between(LocalDate.now(), composer.date)
+            val relativeDate = when {
+                daysFromToday == -2L -> stringResource(R.string.vault_sns_destination_day_before_yesterday)
+                daysFromToday == -1L -> stringResource(R.string.vault_sns_destination_yesterday)
+                daysFromToday == 0L -> stringResource(R.string.vault_calendar_today)
+                daysFromToday == 1L -> stringResource(R.string.vault_sns_destination_tomorrow)
+                daysFromToday == 2L -> stringResource(R.string.vault_sns_destination_day_after_tomorrow)
+                daysFromToday < 0 -> stringResource(R.string.vault_relative_days_ago, -daysFromToday)
+                else -> stringResource(R.string.vault_relative_days_from_now, daysFromToday)
+            }
             Text(
-                stringResource(R.string.vault_sns_post_destination, date),
+                stringResource(R.string.vault_sns_post_destination, relativeDate),
                 modifier = Modifier.padding(vertical = 12.dp),
                 style = MaterialTheme.typography.labelMedium,
                 color = colors.onSurfaceVariant,
