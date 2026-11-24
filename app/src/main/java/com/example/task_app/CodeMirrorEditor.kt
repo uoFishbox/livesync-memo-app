@@ -17,6 +17,7 @@ import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.FlowRow
+import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.size
 import androidx.compose.material3.CircularProgressIndicator
@@ -39,10 +40,13 @@ import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.toArgb
+import androidx.compose.ui.platform.LocalViewConfiguration
+import androidx.compose.ui.platform.ViewConfiguration
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.unit.DpSize
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.viewinterop.AndroidView
 import kotlin.coroutines.resume
@@ -59,9 +63,9 @@ private const val EDITOR_READY_TIMEOUT_MS = 10_000L
 private const val EDITOR_FOCUS_TIMEOUT_MS = 500L
 
 /** Toolbar under the editor: a trimmed touch target, a smaller glyph, and a tight gap. */
-private val EDITOR_COMMAND_SIZE = 40.dp
+private val EDITOR_COMMAND_SIZE = 38.dp
 private val EDITOR_COMMAND_ICON_SIZE = 20.dp
-private val EDITOR_COMMAND_GAP = 4.dp
+private val EDITOR_COMMAND_GAP = 2.dp
 
 internal data class EditorDocument(val path: String, val reset: Int)
 
@@ -218,8 +222,7 @@ internal fun CodeMirrorEditor(
             }
             beforeToolbar?.invoke()
             HorizontalDivider()
-            // A compact bar: the touch targets are trimmed to the button's own 40dp surface so the
-            // icons sit closer together and the row stays out of the way of the text.
+            // Keep Material's layout minimum aligned with the toolbar buttons.
             CompositionLocalProvider(
                 LocalMinimumInteractiveComponentSize provides EDITOR_COMMAND_SIZE,
             ) {
@@ -270,6 +273,22 @@ internal fun CodeMirrorEditor(
                         InsertLocationButton(document, editorInput, insertionEnabled, defaultColors)
                     }
                     GyazoPhotoButton(document, editorInput, insertionEnabled, defaultColors)
+                    Row(horizontalArrangement = Arrangement.spacedBy(EDITOR_COMMAND_GAP)) {
+                        EditorCommand(
+                            icon = R.drawable.ic_vault_editor_undo,
+                            label = R.string.vault_editor_undo,
+                            enabled = ready && editor?.canUndo == true,
+                            colors = defaultColors,
+                            onClick = { editor?.changeHistory(document, redo = false) },
+                        )
+                        EditorCommand(
+                            icon = R.drawable.ic_vault_editor_redo,
+                            label = R.string.vault_editor_redo,
+                            enabled = ready && editor?.canRedo == true,
+                            colors = defaultColors,
+                            onClick = { editor?.changeHistory(document, redo = true) },
+                        )
+                    }
                 }
             }
         }
@@ -285,25 +304,34 @@ internal fun EditorCommand(
     loading: Boolean = false,
     onClick: () -> Unit,
 ) {
-    IconButton(
-        onClick = onClick,
-        modifier = Modifier.size(EDITOR_COMMAND_SIZE),
-        enabled = enabled,
-        colors = colors,
-    ) {
-        val description = stringResource(label)
-        if (loading) {
-            CircularProgressIndicator(
-                modifier = Modifier.size(EDITOR_COMMAND_ICON_SIZE)
-                    .semantics { contentDescription = description },
-                strokeWidth = 2.dp,
-            )
-        } else {
-            Icon(
-                painter = painterResource(icon),
-                contentDescription = description,
-                modifier = Modifier.size(EDITOR_COMMAND_ICON_SIZE),
-            )
+    val viewConfiguration = LocalViewConfiguration.current
+    // Compose normally expands touch hit testing for small buttons.
+    val buttonViewConfiguration = remember(viewConfiguration) {
+        object : ViewConfiguration by viewConfiguration {
+            override val minimumTouchTargetSize = DpSize(EDITOR_COMMAND_SIZE, EDITOR_COMMAND_SIZE)
+        }
+    }
+    CompositionLocalProvider(LocalViewConfiguration provides buttonViewConfiguration) {
+        IconButton(
+            onClick = onClick,
+            modifier = Modifier.size(EDITOR_COMMAND_SIZE),
+            enabled = enabled,
+            colors = colors,
+        ) {
+            val description = stringResource(label)
+            if (loading) {
+                CircularProgressIndicator(
+                    modifier = Modifier.size(EDITOR_COMMAND_ICON_SIZE)
+                        .semantics { contentDescription = description },
+                    strokeWidth = 2.dp,
+                )
+            } else {
+                Icon(
+                    painter = painterResource(icon),
+                    contentDescription = description,
+                    modifier = Modifier.size(EDITOR_COMMAND_ICON_SIZE),
+                )
+            }
         }
     }
 }
@@ -335,6 +363,8 @@ internal class NoteEditorWebView(
         val deadline = SystemClock.uptimeMillis() + EDITOR_FOCUS_TIMEOUT_MS
     }
 
+    private data class History(val canUndo: Boolean = false, val canRedo: Boolean = false)
+
     private enum class PageState { Loading, Ready, Failed }
 
     private var pageState = PageState.Loading
@@ -343,7 +373,10 @@ internal class NoteEditorWebView(
         if (pageState == PageState.Loading) fail()
     }
     private val syncTimeout = Runnable { fail() }
-    private var capture: Capture? = null
+    private var capture by mutableStateOf<Capture?>(null)
+    private var history by mutableStateOf(History())
+    val canUndo: Boolean get() = capture == null && history.canUndo
+    val canRedo: Boolean get() = capture == null && history.canRedo
     private var captureToken = 0
     private var requestedDocument: EditorDocument? = null
     private var requestedNote: Note? = null
@@ -434,6 +467,7 @@ internal class NoteEditorWebView(
         if (requestedDocument != document) {
             if (hasFocus()) clearFocus()
             onDocumentReady(null)
+            history = History()
             offered = null
             saved = null
             revealedTask = null
@@ -611,6 +645,12 @@ internal class NoteEditorWebView(
     fun insertTimeTrigger(document: EditorDocument?) =
         runEditCommand(document) { session -> "NoteEditor.insertTimeTrigger($session)" }
 
+    fun changeHistory(document: EditorDocument?, redo: Boolean) {
+        val snapshot = displayed ?: return
+        if (snapshot.document != document || !isCurrentEditor(snapshot)) return
+        evaluateJavascript("NoteEditor.changeHistory(${snapshot.session},$redo)", null)
+    }
+
     suspend fun insertText(document: EditorDocument, text: String): Boolean {
         val snapshot = displayed ?: return false
         if (snapshot.document != document || !isCurrentEditor(snapshot)) return false
@@ -712,6 +752,19 @@ internal class NoteEditorWebView(
                     if (changed) onEdit(snapshot.note, snapshot.document.path, body)
                 }
                 request.result.complete(snapshot != null)
+            }
+        }
+
+        @JavascriptInterface
+        fun onHistoryChanged(session: Int, canUndo: Boolean, canRedo: Boolean) {
+            post {
+                if (released || pageState != PageState.Ready) return@post
+                val snapshot = displayed ?: return@post
+                if (snapshot.session == session && snapshot.document == requestedDocument &&
+                    session == offered?.session
+                ) {
+                    history = History(canUndo, canRedo)
+                }
             }
         }
 

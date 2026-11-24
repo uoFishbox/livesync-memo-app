@@ -96,6 +96,8 @@
     <string name="vault_editor_toggle_list">箇条書き形式を切り替え</string>
     <string name="vault_editor_indent">インデントを増やす</string>
     <string name="vault_editor_outdent">インデントを減らす</string>
+    <string name="vault_editor_undo">元に戻す</string>
+    <string name="vault_editor_redo">やり直し</string>
     <string name="vault_editor_insert_time">時刻を入力</string>
     <string name="vault_editor_insert_location">現在地のリンクを挿入</string>
     <string name="vault_editor_cancel_location">現在地の取得をキャンセル</string>

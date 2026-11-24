@@ -1,3 +1,4 @@
+import { redo, redoDepth, undo, undoDepth } from '@codemirror/commands'
 import { indentUnit } from '@codemirror/language'
 import { Compartment, EditorState, StateEffect, StateField, Transaction } from '@codemirror/state'
 import { Decoration, EditorView, placeholder } from '@codemirror/view'
@@ -70,6 +71,12 @@ function createExtensions(dark, hint) {
             },
         }, { dark }),
         EditorView.updateListener.of(update => {
+            const canUndo = undoDepth(update.state) > 0
+            const canRedo = redoDepth(update.state) > 0
+            if (canUndo !== (undoDepth(update.startState) > 0) ||
+                canRedo !== (redoDepth(update.startState) > 0)) {
+                NativeNoteEditor.onHistoryChanged(displayedSession, canUndo, canRedo)
+            }
             if (update.transactions.some(tr => tr.docChanged && !tr.annotation(Transaction.remote))) {
                 NativeNoteEditor.onEdit(displayedId, bodyOf(update.state))
             }
@@ -155,6 +162,11 @@ window.NoteEditor = {
         const command = increase ? indentListItem : outdentListItem
         command(view)
         view.focus()
+    },
+    changeHistory(session, reapply) {
+        if (displayedSession !== session || paused) return
+        const command = reapply ? redo : undo
+        command(view)
     },
     insertTimeTrigger(session) {
         if (displayedSession !== session || paused || view.state.readOnly) return
