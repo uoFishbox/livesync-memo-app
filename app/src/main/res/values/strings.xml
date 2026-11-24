@@ -158,4 +158,15 @@
     <string name="vault_reminders_permissions">タスクの30分前に知らせるには、通知とアラームを許可してください。</string>
     <string name="vault_reminders_allow_notifications">通知を許可</string>
     <string name="vault_reminders_allow_alarms">アラームの設定を開く</string>
+    <string name="gyazo_settings">Gyazo APIキー</string>
+    <string name="gyazo_token_hint">Gyazoで発行したアクセストークンを入力してください。撮影した画像はGyazoに送信され、リンクを知っている人が閲覧できます。</string>
+    <string name="gyazo_remove_token">キーを削除</string>
+    <string name="gyazo_token_read_error">保存したGyazo APIキーを読み込めませんでした。</string>
+    <string name="gyazo_token_save_error">Gyazo APIキーを保存できませんでした。</string>
+    <string name="gyazo_take_photo">写真を撮ってGyazoにアップロード</string>
+    <string name="gyazo_uploading">Gyazoにアップロード中</string>
+    <string name="gyazo_camera_error">カメラを起動できませんでした。</string>
+    <string name="gyazo_upload_error">Gyazoに画像をアップロードできませんでした。</string>
+    <string name="gyazo_auth_error">Gyazo APIキーを確認してください。</string>
+    <string name="gyazo_copied_only">元のエディタに挿入できなかったため、画像のMarkdownをコピーしました。</string>
 </resources>

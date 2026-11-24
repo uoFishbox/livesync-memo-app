@@ -47,6 +47,7 @@ internal fun VaultSettingsScreen(model: VaultViewModel) {
     var directory by rememberSaveable { mutableStateOf(current?.directory.orEmpty()) }
     var confirmLocalDelete by rememberSaveable { mutableStateOf(false) }
     var confirmResetSync by rememberSaveable { mutableStateOf(false) }
+    var showGyazoSettings by rememberSaveable { mutableStateOf(false) }
     // A reset drops the connection while this screen stays composed, so keep the form derived.
     val connect = current == null || replaceConnection
     val back = {
@@ -109,6 +110,13 @@ internal fun VaultSettingsScreen(model: VaultViewModel) {
                 ) {
                     Text(stringResource(R.string.vault_change_endpoint))
                 }
+                OutlinedButton(
+                    onClick = { showGyazoSettings = true },
+                    enabled = !model.busy,
+                    modifier = Modifier.fillMaxWidth(),
+                ) {
+                    Text(stringResource(R.string.gyazo_settings))
+                }
                 BatteryOptimizationSettings(enabled = !model.busy)
                 Text(
                     stringResource(R.string.vault_data_management),
@@ -134,6 +142,9 @@ internal fun VaultSettingsScreen(model: VaultViewModel) {
         }
     }
 
+    if (showGyazoSettings) {
+        GyazoTokenDialog { showGyazoSettings = false }
+    }
     if (confirmLocalDelete) {
         ConfirmationDialog(
             title = R.string.vault_delete_local_data_title,

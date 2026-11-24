@@ -165,6 +165,15 @@ window.NoteEditor = {
             scrollIntoView: true,
         })
     },
+    insertImageMarkdown(session, markdown) {
+        if (displayedSession !== session || paused || view.state.readOnly) return false
+        view.dispatch({
+            ...view.state.replaceSelection(markdown + '\n'),
+            userEvent: 'input.paste',
+            scrollIntoView: true,
+        })
+        return true
+    },
     sync(id, session, storedBody, editedBody, savedBody, dark, hint) {
         let body = editedBody ?? storedBody
         let usedSavedBody = false

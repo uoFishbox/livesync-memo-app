@@ -19,6 +19,7 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.size
+import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -39,9 +40,13 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.viewinterop.AndroidView
+import kotlin.coroutines.resume
 import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.suspendCancellableCoroutine
 import kotlinx.coroutines.withTimeoutOrNull
 import org.json.JSONObject
 
@@ -61,6 +66,7 @@ internal data class EditorDocument(val path: String, val reset: Int)
 
 internal class EditorInput {
     private var editor: NoteEditorWebView? = null
+    var uploadingImage by mutableStateOf(false)
     var readyDocument by mutableStateOf<EditorDocument?>(null)
         private set
 
@@ -86,6 +92,9 @@ internal class EditorInput {
     suspend fun captureLatest(): Boolean = editor?.captureLatest() ?: true
 
     suspend fun captureLatestBody(): String? = editor?.captureLatestBody()
+
+    suspend fun insertImageMarkdown(document: EditorDocument, markdown: String): Boolean =
+        editor?.insertImageMarkdown(document, markdown) == true
 
     fun resume() {
         editor?.resumeInput()
@@ -136,6 +145,7 @@ internal fun CodeMirrorEditor(
     hidden: Boolean,
     // The selected day has no note yet: the editor area stays empty and its buttons create one.
     noNote: Boolean = false,
+    gyazoEnabled: Boolean = true,
     // Set once the note may be created; null while the day's notes are still unknown.
     newNote: NewNoteActions? = null,
     placeholder: String? = null,
@@ -255,6 +265,7 @@ internal fun CodeMirrorEditor(
                         colors = colors,
                         onClick = { editor?.insertTimeTrigger(document) },
                     )
+                    GyazoPhotoButton(document, editorInput, gyazoEnabled, defaultColors)
                 }
             }
         }
@@ -262,11 +273,12 @@ internal fun CodeMirrorEditor(
 }
 
 @Composable
-private fun EditorCommand(
+internal fun EditorCommand(
     @DrawableRes icon: Int,
     @StringRes label: Int,
     enabled: Boolean,
     colors: IconButtonColors,
+    loading: Boolean = false,
     onClick: () -> Unit,
 ) {
     IconButton(
@@ -275,11 +287,20 @@ private fun EditorCommand(
         enabled = enabled,
         colors = colors,
     ) {
-        Icon(
-            painter = painterResource(icon),
-            contentDescription = stringResource(label),
-            modifier = Modifier.size(EDITOR_COMMAND_ICON_SIZE),
-        )
+        val description = stringResource(label)
+        if (loading) {
+            CircularProgressIndicator(
+                modifier = Modifier.size(EDITOR_COMMAND_ICON_SIZE)
+                    .semantics { contentDescription = description },
+                strokeWidth = 2.dp,
+            )
+        } else {
+            Icon(
+                painter = painterResource(icon),
+                contentDescription = description,
+                modifier = Modifier.size(EDITOR_COMMAND_ICON_SIZE),
+            )
+        }
     }
 }
 
@@ -585,6 +606,18 @@ internal class NoteEditorWebView(
 
     fun insertTimeTrigger(document: EditorDocument?) =
         runEditCommand(document) { session -> "NoteEditor.insertTimeTrigger($session)" }
+
+    suspend fun insertImageMarkdown(document: EditorDocument, markdown: String): Boolean {
+        val snapshot = displayed ?: return false
+        if (snapshot.document != document || !isCurrentEditor(snapshot)) return false
+        return withTimeoutOrNull(EDITOR_READY_TIMEOUT_MS) {
+            suspendCancellableCoroutine { continuation ->
+                evaluateJavascript(
+                    "NoteEditor.insertImageMarkdown(${snapshot.session},${JSONObject.quote(markdown)})",
+                ) { result -> continuation.resume(result == "true") }
+            }
+        } == true
+    }
 
     private fun runEditCommand(document: EditorDocument?, script: (Int) -> String) {
         val snapshot = displayed ?: return

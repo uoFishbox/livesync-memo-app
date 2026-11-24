@@ -132,7 +132,8 @@ internal fun SnsComposerDialog(
                 }
                 Button(
                     onClick = { onSubmit(editorInput) },
-                    enabled = canEdit && editorInput.readyDocument == document && composer.body.isNotBlank(),
+                    enabled = canEdit && !editorInput.uploadingImage &&
+                        editorInput.readyDocument == document && composer.body.isNotBlank(),
                 ) {
                     Text(stringResource(submitLabel))
                 }
@@ -161,6 +162,7 @@ internal fun SnsComposerDialog(
                 taskToReveal = null,
                 toolbarSwipeModifier = Modifier,
                 hidden = false,
+                gyazoEnabled = canEdit,
                 showVerticalScrollBar = sheetState.currentValue == SheetValue.Expanded &&
                     sheetState.targetValue == SheetValue.Expanded && !dismissing && !composer.finished,
                 placeholder = stringResource(placeholder),
