@@ -19,8 +19,7 @@
     <string name="vault_calendar_jump_invalid_days">移動できる1以上の日数を入力してください</string>
     <string name="vault_calendar_today">今日</string>
     <string name="vault_calendar_has_tasks">タスクあり</string>
-    <string name="vault_timeline_title">%1$sのタイムライン</string>
-    <string name="vault_timeline_empty">この日の未完了タスクはありません</string>
+    <string name="vault_timeline_all_day">終日</string>
     <string name="vault_calendar_create">ノートを作成</string>
     <string name="vault_calendar_create_error">デイリーノートを作成できませんでした。</string>
     <string name="vault_sns_mode">SNSモード</string>
