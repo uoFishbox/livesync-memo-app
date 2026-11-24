@@ -73,8 +73,9 @@ import kotlinx.coroutines.launch
 private const val CalendarMaxYear = 9999
 private const val CalendarMonthCount = CalendarMaxYear * 12
 private const val DaysPerWeek = 7
-private val firstCalendarDay = LocalDate.of(1, 1, 1).toEpochDay()
-private val lastCalendarDay = LocalDate.of(CalendarMaxYear, 12, 31).toEpochDay()
+internal val calendarDateRange = LocalDate.of(1, 1, 1)..LocalDate.of(CalendarMaxYear, 12, 31)
+private val firstCalendarDay = calendarDateRange.start.toEpochDay()
+private val lastCalendarDay = calendarDateRange.endInclusive.toEpochDay()
 
 // Kept compact so the month grid stays short and leaves room for the editor above it.
 private val CalendarDayMinHeight = 46.dp
@@ -108,7 +109,7 @@ internal fun VaultCalendar(
     keepEnabledIconColor: Boolean,
     compact: Boolean,
     active: Boolean,
-    todayJumpRequest: Int,
+    calendarJumpRequest: Int,
     onSelect: (LocalDate) -> Unit,
     onGoToToday: () -> Unit,
 ) {
@@ -116,7 +117,7 @@ internal fun VaultCalendar(
     if (compact) {
         val selectedIndex = (selectedDate.toEpochDay() - firstCalendarDay).toInt()
         val stripState = rememberLazyListState(initialFirstVisibleItemIndex = selectedIndex)
-        LaunchedEffect(selectedDate, active, todayJumpRequest) {
+        LaunchedEffect(selectedDate, active, calendarJumpRequest) {
             if (active) stripState.animateScrollToItem(selectedIndex) else stripState.scrollToItem(selectedIndex)
         }
         val visibleMonth by remember(stripState, selectedDate) {
@@ -167,8 +168,8 @@ internal fun VaultCalendar(
         val selectedMonthPage = calendarPageFor(selectedDate.year, selectedDate.monthValue)
         val pagerState = rememberPagerState(initialPage = selectedMonthPage) { CalendarMonthCount }
         val inactiveMonthPage = selectedMonthPage.takeUnless { active }
-        LaunchedEffect(inactiveMonthPage, todayJumpRequest) {
-            if (inactiveMonthPage != null || todayJumpRequest != 0) {
+        LaunchedEffect(inactiveMonthPage, calendarJumpRequest) {
+            if (inactiveMonthPage != null || calendarJumpRequest != 0) {
                 pagerState.scrollToPage(selectedMonthPage)
             }
         }

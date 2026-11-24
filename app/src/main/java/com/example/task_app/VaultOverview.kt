@@ -5,13 +5,13 @@ import androidx.activity.compose.BackHandler
 import androidx.annotation.DrawableRes
 import androidx.annotation.StringRes
 import androidx.compose.foundation.background
+import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
@@ -27,11 +27,11 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.CircularProgressIndicator
-import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.FloatingActionButton
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -39,6 +39,7 @@ import androidx.compose.material3.IconButtonDefaults
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.LocalMinimumInteractiveComponentSize
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Switch
 import androidx.compose.material3.SwitchDefaults
@@ -54,8 +55,11 @@ import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.ui.input.pointer.PointerType
@@ -64,13 +68,16 @@ import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
+import androidx.compose.ui.platform.LocalWindowInfo
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.text.font.FontFamily
+import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.LayoutDirection
@@ -81,6 +88,7 @@ import java.util.Date
 import kotlin.math.abs
 import kotlin.time.Duration.Companion.milliseconds
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.first
 
 private val BusyIconColorDelay = 200.milliseconds
 
@@ -127,7 +135,8 @@ internal fun VaultOverview(
 
     val today = currentDate()
     var selectedDay by rememberSaveable { mutableStateOf(today.toEpochDay()) }
-    var todayJumpRequest by remember { mutableIntStateOf(0) }
+    var calendarJumpRequest by remember { mutableIntStateOf(0) }
+    var showDateJump by rememberSaveable { mutableStateOf(false) }
     val selectedDate = LocalDate.ofEpochDay(selectedDay)
     val notes = overview?.dates?.get(selectedDate).orEmpty()
     var selectedPath by rememberSaveable { mutableStateOf<String?>(null) }
@@ -158,7 +167,7 @@ internal fun VaultOverview(
                 selectedDay = day
                 selectedPath = null
             }
-            if (recenterCalendar) todayJumpRequest++
+            if (recenterCalendar) calendarJumpRequest++
             if (snsMode) snsJumpDay = day
         }
         if (changesDayOrNote && !snsMode) leaveNote(navigate) else navigate()
@@ -273,6 +282,7 @@ internal fun VaultOverview(
                         enabled = !busy && !openingTimeline,
                         keepEnabledColors = keepEnabledIconColor,
                         onClick = ::goToToday,
+                        onLongClick = { showDateJump = true },
                     )
                     Row(
                         modifier = Modifier.weight(1f).padding(end = 4.dp),
@@ -411,7 +421,7 @@ internal fun VaultOverview(
                     keepEnabledIconColor = keepEnabledIconColor && !openingTimeline,
                     compact = compact,
                     active = compact == (calendarMode == VaultCalendarMode.Compact),
-                    todayJumpRequest = todayJumpRequest,
+                    calendarJumpRequest = calendarJumpRequest,
                     onSelect = { date -> selectDate(date) },
                     onGoToToday = ::goToToday,
                 )
@@ -429,6 +439,17 @@ internal fun VaultOverview(
                 )
             },
             toolbar = toolbar,
+        )
+    }
+    if (showDateJump) {
+        RelativeDateJumpDialog(
+            today = today,
+            enabled = !busy && !openingTimeline,
+            onDismiss = { showDateJump = false },
+            onJump = { date ->
+                showDateJump = false
+                selectDate(date, recenterCalendar = true)
+            },
         )
     }
     afterDiscard?.let { action ->
@@ -494,6 +515,7 @@ private fun TodayButton(
     enabled: Boolean,
     keepEnabledColors: Boolean,
     onClick: () -> Unit,
+    onLongClick: () -> Unit,
 ) {
     val isToday = daysFromToday == 0L
     val relativeDate = when {
@@ -503,34 +525,96 @@ private fun TodayButton(
     }
     val actionLabel = stringResource(R.string.vault_calendar_go_to_today)
     val colors = ButtonDefaults.filledTonalButtonColors()
+    val showEnabledColors = enabled || keepEnabledColors
 
-    FilledTonalButton(
-        onClick = onClick,
-        enabled = enabled,
-        modifier = Modifier.width(96.dp).heightIn(min = 40.dp).semantics {
-            contentDescription = actionLabel
-            stateDescription = relativeDate
-        },
+    Surface(
         shape = CircleShape,
-        colors = if (keepEnabledColors) {
-            colors.copy(disabledContainerColor = colors.containerColor, disabledContentColor = colors.contentColor)
-        } else {
-            colors
-        },
-        contentPadding = PaddingValues(horizontal = 8.dp, vertical = 4.dp),
+        color = if (showEnabledColors) colors.containerColor else colors.disabledContainerColor,
+        contentColor = if (showEnabledColors) colors.contentColor else colors.disabledContentColor,
     ) {
-        Icon(
-            painterResource(if (isToday) R.drawable.ic_vault_today_filled else R.drawable.ic_vault_today),
-            contentDescription = null,
-            modifier = Modifier.size(16.dp),
-        )
-        Spacer(Modifier.width(4.dp))
-        Text(
-            relativeDate,
-            modifier = Modifier.clearAndSetSemantics {},
-            style = MaterialTheme.typography.labelLarge,
-        )
+        Row(
+            modifier = Modifier.width(96.dp).heightIn(min = 40.dp)
+                .combinedClickable(
+                    enabled = enabled,
+                    role = Role.Button,
+                    onLongClickLabel = stringResource(R.string.vault_calendar_jump_by_days),
+                    onLongClick = onLongClick,
+                    onClick = onClick,
+                )
+                .semantics {
+                    contentDescription = actionLabel
+                    stateDescription = relativeDate
+                }
+                .padding(horizontal = 8.dp, vertical = 4.dp),
+            horizontalArrangement = Arrangement.Center,
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Icon(
+                painterResource(if (isToday) R.drawable.ic_vault_today_filled else R.drawable.ic_vault_today),
+                contentDescription = null,
+                modifier = Modifier.size(16.dp),
+            )
+            Spacer(Modifier.width(4.dp))
+            Text(
+                relativeDate,
+                modifier = Modifier.clearAndSetSemantics {},
+                style = MaterialTheme.typography.labelLarge,
+            )
+        }
     }
+}
+
+@Composable
+private fun RelativeDateJumpDialog(
+    today: LocalDate,
+    enabled: Boolean,
+    onDismiss: () -> Unit,
+    onJump: (LocalDate) -> Unit,
+) {
+    var input by rememberSaveable { mutableStateOf("") }
+    val days = input.toIntOrNull()?.takeIf { it > 0 }?.toLong()
+    val earlier = days?.let(today::minusDays)?.takeIf { it in calendarDateRange }
+    val later = days?.let(today::plusDays)?.takeIf { it in calendarDateRange }
+    val invalid = input.isNotEmpty() && earlier == null && later == null
+    val focusRequester = remember { FocusRequester() }
+
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text(stringResource(R.string.vault_calendar_jump_by_days)) },
+        text = {
+            val windowInfo = LocalWindowInfo.current
+            val keyboard = LocalSoftwareKeyboardController.current
+            LaunchedEffect(windowInfo) {
+                snapshotFlow { windowInfo.isWindowFocused }.first { it }
+                if (focusRequester.requestFocus()) keyboard?.show()
+            }
+            OutlinedTextField(
+                value = input,
+                onValueChange = { value -> if (value.all(Char::isDigit)) input = value },
+                modifier = Modifier.fillMaxWidth().focusRequester(focusRequester),
+                label = { Text(stringResource(R.string.vault_calendar_jump_days)) },
+                isError = invalid,
+                supportingText = if (invalid) {
+                    { Text(stringResource(R.string.vault_calendar_jump_invalid_days)) }
+                } else {
+                    null
+                },
+                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+                singleLine = true,
+            )
+        },
+        confirmButton = {
+            TextButton(enabled = enabled && earlier != null, onClick = { earlier?.let(onJump) }) {
+                Text(stringResource(R.string.vault_calendar_jump_earlier))
+            }
+            TextButton(enabled = enabled && later != null, onClick = { later?.let(onJump) }) {
+                Text(stringResource(R.string.vault_calendar_jump_later))
+            }
+        },
+        dismissButton = {
+            TextButton(onClick = onDismiss) { Text(stringResource(R.string.vault_cancel)) }
+        },
+    )
 }
 
 @Composable
