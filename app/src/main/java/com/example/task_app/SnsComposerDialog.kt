@@ -3,6 +3,7 @@ package com.example.task_app
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.FastOutLinearInEasing
 import androidx.compose.animation.core.tween
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -27,6 +28,7 @@ import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -35,8 +37,11 @@ import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.unit.dp
 import java.time.LocalDate
 import java.time.temporal.ChronoUnit
@@ -53,6 +58,8 @@ internal fun SnsComposerDialog(
     onSubmit: (EditorInput) -> Unit,
 ) {
     var dismissing by remember { mutableStateOf(false) }
+    var calendarMode by rememberSaveable { mutableStateOf(VaultCalendarMode.Compact) }
+    var calendarJumpRequest by remember { mutableIntStateOf(0) }
     val sheetState = rememberModalBottomSheetState(
         skipPartiallyExpanded = true,
         confirmValueChange = { target ->
@@ -151,47 +158,80 @@ internal fun SnsComposerDialog(
                 else -> stringResource(R.string.vault_relative_days_from_now, daysFromToday)
             }
             val bodyLabel = stringResource(R.string.vault_sns_post_body)
-            CodeMirrorEditor(
-                document = document,
-                note = null,
-                editedBody = composer.body,
-                savedNote = null,
-                onEdit = { _, _, body -> onBodyChange(body) },
-                editorFocus = editorFocus,
-                editorInput = editorInput,
-                taskToReveal = null,
-                toolbarSwipeModifier = Modifier,
-                hidden = false,
-                insertionEnabled = canEdit,
-                showVerticalScrollBar = sheetState.currentValue == SheetValue.Expanded &&
-                    sheetState.targetValue == SheetValue.Expanded && !dismissing && !composer.finished,
-                placeholder = stringResource(placeholder),
-                beforeToolbar = {
-                    Box(
-                        modifier = Modifier.fillMaxWidth().padding(bottom = 4.dp),
-                        contentAlignment = Alignment.Center,
-                    ) {
-                        DatePill(label = relativeDate, isToday = daysFromToday == 0L)
-                    }
-                },
-                modifier = Modifier.weight(1f).fillMaxWidth().padding(horizontal = 20.dp)
-                    .semantics { contentDescription = bodyLabel },
-            )
-
-            composer.error?.let { VaultError(it, Modifier.padding(horizontal = 20.dp).padding(bottom = 12.dp)) }
+            val editor: @Composable (Modifier) -> Unit = { toolbarSwipeModifier ->
+                Column(Modifier.fillMaxSize()) {
+                    CodeMirrorEditor(
+                        document = document,
+                        note = null,
+                        editedBody = composer.body,
+                        savedNote = null,
+                        onEdit = { _, _, body -> onBodyChange(body) },
+                        editorFocus = editorFocus,
+                        editorInput = editorInput,
+                        taskToReveal = null,
+                        toolbarSwipeModifier = toolbarSwipeModifier,
+                        hidden = false,
+                        insertionEnabled = canEdit,
+                        showVerticalScrollBar = sheetState.currentValue == SheetValue.Expanded &&
+                            sheetState.targetValue == SheetValue.Expanded && !dismissing && !composer.finished,
+                        placeholder = stringResource(placeholder),
+                        beforeToolbar = {
+                            Box(
+                                modifier = Modifier.fillMaxWidth().padding(bottom = 4.dp),
+                                contentAlignment = Alignment.Center,
+                            ) {
+                                val actionLabel = stringResource(R.string.vault_calendar_go_to_today)
+                                DatePill(
+                                    label = relativeDate,
+                                    isToday = daysFromToday == 0L,
+                                    showEnabledColors = !composer.canSelectDate || canEdit,
+                                    rowModifier = if (composer.canSelectDate) {
+                                        Modifier.clickable(enabled = canEdit, role = Role.Button) {
+                                            onDateSelected(LocalDate.now())
+                                            calendarJumpRequest++
+                                        }.semantics {
+                                            contentDescription = actionLabel
+                                            stateDescription = relativeDate
+                                        }
+                                    } else Modifier,
+                                    labelModifier = if (composer.canSelectDate) {
+                                        Modifier.clearAndSetSemantics {}
+                                    } else Modifier,
+                                )
+                            }
+                        },
+                        modifier = Modifier.weight(1f).fillMaxWidth().padding(horizontal = 20.dp)
+                            .semantics { contentDescription = bodyLabel },
+                    )
+                    composer.error?.let { VaultError(it, Modifier.padding(horizontal = 20.dp).padding(bottom = 12.dp)) }
+                }
+            }
 
             if (composer.canSelectDate) {
-                VaultCalendar(
-                    taskDates = taskDates,
-                    selectedDate = composer.date,
-                    today = today,
-                    busy = !canEdit,
-                    keepEnabledIconColor = false,
-                    compact = true,
-                    active = true,
-                    calendarJumpRequest = 0,
-                    onSelect = onDateSelected,
+                VaultCalendarTimelineLayout(
+                    modifier = Modifier.weight(1f).fillMaxWidth(),
+                    mode = calendarMode,
+                    enabled = canEdit,
+                    waitingForSave = false,
+                    onModeChange = { calendarMode = it },
+                    editor = editor,
+                    calendar = { compact ->
+                        VaultCalendar(
+                            taskDates = taskDates,
+                            selectedDate = composer.date,
+                            today = today,
+                            busy = !canEdit,
+                            keepEnabledIconColor = false,
+                            compact = compact,
+                            active = compact == (calendarMode == VaultCalendarMode.Compact),
+                            calendarJumpRequest = calendarJumpRequest,
+                            horizontalOverscrollEnabled = false,
+                            onSelect = onDateSelected,
+                        )
+                    },
                 )
+            } else {
+                Box(Modifier.weight(1f).fillMaxWidth()) { editor(Modifier) }
             }
         }
     }

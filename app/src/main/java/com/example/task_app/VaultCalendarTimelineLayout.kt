@@ -58,11 +58,12 @@ internal fun VaultCalendarTimelineLayout(
     onModeChange: (VaultCalendarMode) -> Unit,
     editor: @Composable (toolbarSwipeModifier: Modifier) -> Unit,
     calendar: @Composable (compact: Boolean) -> Unit,
-    timeline: @Composable () -> Unit,
-    toolbar: @Composable (Modifier) -> Unit,
+    timeline: (@Composable () -> Unit)? = null,
+    toolbar: @Composable (Modifier) -> Unit = {},
     // Floats above whichever panel sits at the bottom of the screen.
     floatingAction: (@Composable () -> Unit)? = null,
 ) {
+    val hasTimeline = timeline != null
     val anchor = mode.anchor
     val currentMode by rememberUpdatedState(mode)
     var progress by remember { mutableFloatStateOf(anchor) }
@@ -87,7 +88,7 @@ internal fun VaultCalendarTimelineLayout(
         val previous = positionPx(progress)
         val mode = currentMode
         val minAnchor = if (mode == VaultCalendarMode.Timeline) 0f else -1f
-        val maxAnchor = if (mode == VaultCalendarMode.Compact) 0f else 1f
+        val maxAnchor = if (hasTimeline && mode != VaultCalendarMode.Compact) 1f else 0f
         val next = (previous - delta).coerceIn(positionPx(minAnchor), positionPx(maxAnchor))
         progress = next / if (next < 0f) compactTravel() else timelineTravel()
         return previous - next
@@ -123,7 +124,8 @@ internal fun VaultCalendarTimelineLayout(
                     draggingFromGrid = true
                     dragging = true
                 }
-                return Offset(0f, moved)
+                val consumedY = if (!hasTimeline && draggingFromGrid) available.y else moved
+                return Offset(0f, consumedY)
             }
 
             override suspend fun onPostFling(consumed: Velocity, available: Velocity): Velocity {
@@ -144,22 +146,31 @@ internal fun VaultCalendarTimelineLayout(
 
     var layoutCoordinates by remember { mutableStateOf<LayoutCoordinates?>(null) }
     var editorToolbarCoordinates by remember { mutableStateOf<LayoutCoordinates?>(null) }
+    var calendarCoordinates by remember { mutableStateOf<LayoutCoordinates?>(null) }
     val editorToolbarBounds = Modifier.onGloballyPositioned { editorToolbarCoordinates = it }
-    // Track the editor toolbar from the stationary parent because it moves during the drag.
-    val editorToolbarGesture = Modifier
+    val calendarGesture = if (hasTimeline) swipeGesture
+        else Modifier.onGloballyPositioned { calendarCoordinates = it }
+
+    // Track moving gesture surfaces from the stationary parent.
+    val panelGesture = Modifier
         .onGloballyPositioned { layoutCoordinates = it }
         .pointerInput(Unit) {
             awaitEachGesture {
                 val down = awaitFirstDown(requireUnconsumed = false)
+                if (!canDrag || currentMode == VaultCalendarMode.Timeline) return@awaitEachGesture
                 val layout = layoutCoordinates?.takeIf { it.isAttached } ?: return@awaitEachGesture
-                val toolbar = editorToolbarCoordinates?.takeIf { it.isAttached } ?: return@awaitEachGesture
-                if (!canDrag || currentMode == VaultCalendarMode.Timeline ||
-                    !toolbar.boundsInRoot().contains(layout.localToRoot(down.position))
-                ) return@awaitEachGesture
+                val position = layout.localToRoot(down.position)
+                val onToolbar = editorToolbarCoordinates?.takeIf { it.isAttached }
+                    ?.boundsInRoot()?.contains(position) == true
+                val onCalendar = calendarCoordinates?.takeIf { it.isAttached }
+                    ?.boundsInRoot()?.contains(position) == true
+                if (!onToolbar && !onCalendar) return@awaitEachGesture
 
                 var overSlop = 0f
                 val start = awaitVerticalTouchSlopOrCancellation(down.id) { change, delta ->
-                    if (canDrag) {
+                    // In the sheet, leave drags away from the other calendar mode to the parent.
+                    val towardOtherMode = if (currentMode == VaultCalendarMode.Compact) delta < 0f else delta > 0f
+                    if (canDrag && (hasTimeline || towardOtherMode)) {
                         overSlop = delta
                         change.consume()
                     }
@@ -182,13 +193,13 @@ internal fun VaultCalendarTimelineLayout(
             }
         }
 
-    Column(modifier.then(editorToolbarGesture)) {
+    Column(modifier.then(panelGesture)) {
         Layout(
             modifier = Modifier.weight(1f).fillMaxWidth().clipToBounds().onSizeChanged { layoutHeight = it.height },
             content = {
                 Box { editor(editorToolbarBounds) }
                 Layout(
-                    modifier = Modifier.nestedScroll(calendarScroll).then(swipeGesture).clipToBounds(),
+                    modifier = Modifier.nestedScroll(calendarScroll).then(calendarGesture).clipToBounds(),
                     content = {
                         Box(Modifier.padding(top = 8.dp)) { calendar(false) }
                         Box(Modifier.padding(top = 8.dp)) { calendar(true) }
@@ -209,7 +220,7 @@ internal fun VaultCalendarTimelineLayout(
                         }
                     }
                 }
-                Box { timeline() }
+                Box { timeline?.invoke() }
                 if (floatingAction != null) {
                     Box { floatingAction() }
                 }
@@ -224,7 +235,7 @@ internal fun VaultCalendarTimelineLayout(
             val panelHeight = height - calendarPlaceable.height
             val panelConstraints = Constraints.fixed(width, panelHeight)
             val editorPlaceable = measurables[0].measure(panelConstraints)
-            val timelinePlaceable = measurables[2].measure(panelConstraints)
+            val timelinePlaceable = if (hasTimeline) measurables[2].measure(panelConstraints) else null
             val floatingPlaceable = if (floatingAction == null) {
                 null
             } else {
@@ -235,7 +246,7 @@ internal fun VaultCalendarTimelineLayout(
                 val shift = (progress.coerceAtLeast(0f) * panelHeight).roundToInt()
                 if (shift < panelHeight) editorPlaceable.placeRelative(0, -shift)
                 calendarPlaceable.placeRelative(0, panelHeight - shift)
-                if (shift > 0) timelinePlaceable.placeRelative(0, height - shift)
+                if (shift > 0) timelinePlaceable?.placeRelative(0, height - shift)
                 floatingPlaceable?.let { placeable ->
                     // Ride along with the drag: above the calendar while the editor is up,
                     // then over the timeline that is revealed at the bottom.

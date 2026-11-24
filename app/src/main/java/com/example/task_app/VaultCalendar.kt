@@ -20,6 +20,7 @@ import androidx.compose.foundation.lazy.grid.rememberLazyGridState
 import androidx.compose.foundation.pager.HorizontalPager
 import androidx.compose.foundation.pager.PagerState
 import androidx.compose.foundation.pager.rememberPagerState
+import androidx.compose.foundation.rememberOverscrollEffect
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.selection.selectableGroup
@@ -110,9 +111,11 @@ internal fun VaultCalendar(
     compact: Boolean,
     active: Boolean,
     calendarJumpRequest: Int,
+    horizontalOverscrollEnabled: Boolean = true,
     onSelect: (LocalDate) -> Unit,
 ) {
     val interactive = !busy && active
+    val horizontalOverscrollEffect = if (horizontalOverscrollEnabled) rememberOverscrollEffect() else null
     if (compact) {
         val selectedIndex = (selectedDate.toEpochDay() - firstCalendarDay).toInt()
         val stripState = rememberLazyListState(initialFirstVisibleItemIndex = selectedIndex)
@@ -142,6 +145,7 @@ internal fun VaultCalendar(
                 state = stripState,
                 modifier = Modifier.fillMaxWidth(),
                 userScrollEnabled = interactive,
+                overscrollEffect = horizontalOverscrollEffect,
             ) {
                 // Three empty slots at either end allow even the first and last dates to be centered.
                 items((lastCalendarDay - firstCalendarDay).toInt() + DaysPerWeek) { index ->
@@ -182,6 +186,7 @@ internal fun VaultCalendar(
                 state = pagerState,
                 modifier = Modifier.fillMaxWidth().verticalScroll(rememberScrollState()),
                 userScrollEnabled = interactive,
+                overscrollEffect = horizontalOverscrollEffect,
             ) { monthPage ->
                 CalendarMonth(
                     month = calendarMonthAt(monthPage),
