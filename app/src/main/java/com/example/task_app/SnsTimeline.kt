@@ -625,24 +625,23 @@ private fun timelinePage(dark: Boolean): String = """
                   border-radius: 14px; margin-block-end: 8px; padding: 12px;
                   content-visibility: auto; contain-intrinsic-size: auto 120px; }
         .restoring article { content-visibility: visible; }
-        .post-header { display: flex; align-items: center; justify-content: space-between; }
         .post-header time { color: var(--muted); font-size: 13px; }
+        .post-actions { display: flex; align-items: center; }
         .post-menu { position: relative; margin-inline-start: auto; }
         article:has(.post-menu[open]) { content-visibility: visible; position: relative; z-index: 1; }
-        .post-menu > summary { display: grid; place-items: center; list-style: none;
-                               width: 44px; height: 44px; border-radius: 50%; cursor: pointer; }
+        .post-menu > summary, .post-reply { display: grid; place-items: center; border-radius: 50%;
+                                           width: 28px; height: 28px;
+                                           -webkit-tap-highlight-color: transparent; }
+        .post-menu > summary { list-style: none; cursor: pointer; }
         .post-menu > summary::-webkit-details-marker { display: none; }
-        .post-menu > summary:active, .post-menu-items a:active { background: var(--border); }
+        .post-menu > summary svg, .post-reply svg { opacity: .55; }
+        .post-menu > summary:active, .post-reply:active,
+        .post-menu-items a:active { background: var(--border); }
+        .post-menu > summary:active svg, .post-reply:active svg { opacity: 1; }
         .post-menu-items { position: absolute; inset-inline-end: 0; inset-block-start: 100%;
                            background: var(--background); border: 1px solid var(--border);
                            border-radius: 8px; overflow: hidden; white-space: nowrap; }
         .post-menu-items a { display: block; padding: 10px 16px; text-decoration: none; }
-        .post-reply { display: inline-flex; align-items: center; justify-content: center;
-                      width: 28px; height: 28px; border-radius: 50%;
-                      -webkit-tap-highlight-color: transparent; }
-        .post-reply svg { opacity: .55; }
-        .post-reply:active { background: var(--border); }
-        .post-reply:active svg { opacity: 1; }
         .post-replies { margin-inline-start: 12px; padding-inline-start: 12px;
                         border-inline-start: 2px solid var(--border); }
         .post-body > :first-child { margin-block-start: 0; }

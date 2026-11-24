@@ -380,10 +380,30 @@ internal class SnsPostCache {
             append("\" data-epoch-second=\"").append(post.publishedAt.toEpochSecond())
             append("\"></time>")
             if (post.reply == null) append("</a>")
+            append("</header>")
+            append("<div class=\"post-body\">").append(preview.html).append("</div>")
+            val writer = HtmlWriter(this)
+            for (link in preview.links) {
+                writer.tag("div", mapOf("class" to "post-link-slot", "data-preview-url" to link.toString()))
+                writer.tag("/div")
+            }
+            append("<footer class=\"post-actions\">")
+            if (post.reply == null) {
+                append("<a class=\"post-reply\" href=\"$SnsReplyScheme:$id\" aria-label=\"返信\">")
+                append(
+                    """<svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 24 24"
+                        fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"
+                        stroke-linejoin="round" aria-hidden="true" focusable="false">
+                        <path d="M20 18v-2a4 4 0 0 0-4-4H4"/>
+                        <path d="m9 17-5-5 5-5"/>
+                    </svg>""",
+                )
+                append("</a>")
+            }
             append(
                 """<details class="post-menu">
                     <summary aria-label="投稿メニュー">
-                        <svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24"
+                        <svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 24 24"
                              fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"
                              stroke-linejoin="round" aria-hidden="true" focusable="false">
                             <circle cx="12" cy="12" r="1"/><circle cx="19" cy="12" r="1"/><circle cx="5" cy="12" r="1"/>
@@ -393,25 +413,8 @@ internal class SnsPostCache {
                         <a href="$SnsCopyScheme:$id">コピー</a>
                         <a href="$SnsDeleteScheme:$id">削除</a>
                     </div>
-                </details></header>""",
+                </details></footer>""",
             )
-            append("<div class=\"post-body\">").append(preview.html).append("</div>")
-            val writer = HtmlWriter(this)
-            for (link in preview.links) {
-                writer.tag("div", mapOf("class" to "post-link-slot", "data-preview-url" to link.toString()))
-                writer.tag("/div")
-            }
-            if (post.reply == null) {
-                append("<a class=\"post-reply\" href=\"$SnsReplyScheme:$id\" aria-label=\"返信\">")
-                append(
-                    """<svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 24 24"
-                        fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"
-                        stroke-linejoin="round" aria-hidden="true" focusable="false">
-                        <path d="M22 17a2 2 0 0 1-2 2H6.828a2 2 0 0 0-1.414.586l-2.202 2.202A.71.71 0 0 1 2 21.286V5a2 2 0 0 1 2-2h16a2 2 0 0 1 2 2z"/>
-                    </svg>""",
-                )
-                append("</a>")
-            }
             append("</article>\n")
         })
         if (rendered != null && rendered.size < CACHED_POSTS_PER_NOTE) {
