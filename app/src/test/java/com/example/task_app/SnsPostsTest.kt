@@ -23,6 +23,7 @@ class SnsPostsTest {
         assertEquals(original + "\r\n\r\n## Posts\r\n\r\n```$POST_INFO\r\n新しい投稿\r\n続き\r\n```\r\n", body)
         val post = dailyNotePosts(listOf(DailyNoteBody("2026-11-23.md", body))).single()
         assertEquals("新しい投稿\n続き\n", post.markdown)
+        assertEquals("新しい投稿\n続き", post.editableMarkdown)
         assertEquals(postTime, post.publishedAt)
     }
 
@@ -72,13 +73,24 @@ class SnsPostsTest {
         val content = "更新\n```kotlin\nval number = 1\n```"
 
         assertFalse(selected.actionId == posts.last().actionId)
-        assertEquals(original, selected.applyEdit(original, selected.markdown))
+        assertEquals(original, selected.applyEdit(original, selected.editableMarkdown))
         assertEquals(
             original.replace("```$POST_INFO metadata\r\n同じ投稿\r\n```",
                 "````$POST_INFO metadata\r\n更新\r\n```kotlin\r\nval number = 1\r\n```\r\n````"),
             selected.applyEdit(original, content),
         )
         assertNull(selected.applyEdit("$original\r\n同期された変更", content))
+    }
+
+    @Test
+    fun preservesTrailingBlankLinesWhenSavingAnEdit() {
+        val original = "~~~$POST_INFO\r\n投稿\r\n\r\n~~~\r\n"
+        val note = DailyNoteBody("2026-11-23.md", original)
+        val post = dailyNotePosts(listOf(note)).single()
+
+        assertEquals("投稿\n", post.editableMarkdown)
+        assertEquals(original, post.applyEdit(original, post.editableMarkdown))
+        assertEquals(original.replace("投稿", "更新"), post.applyEdit(original, "更新\n"))
     }
 
     @Test
@@ -212,7 +224,8 @@ class SnsPostsTest {
         val task = renderSnsPost(reply).tasks.values.single()
 
         assertEquals(body.replace("- [ ] reply", "- [x] reply"), task.applyTo(body))
-        assertEquals(body, reply.applyEdit(body, reply.markdown))
+        assertEquals("- [ ] reply", reply.editableMarkdown)
+        assertEquals(body, reply.applyEdit(body, reply.editableMarkdown))
         val edited = checkNotNull(reply.applyEdit(body, "new reply\n~~~"))
         assertTrue(edited.contains("~~~~$POST_INFO\r\n${header}new reply\r\n~~~\r\n~~~~"))
         val updated = snsThreads(dailyNotePosts(listOf(note.copy(body = edited)))).single().replies.single()

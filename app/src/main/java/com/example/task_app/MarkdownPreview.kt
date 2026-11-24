@@ -163,6 +163,10 @@ internal data class SnsPost(
     val actionId: String
         get() = "${source.linkId}/$openingIndex"
 
+    // CommonMark includes the line break before the closing fence in the literal.
+    val editableMarkdown: String
+        get() = markdown.removeSuffix("\n")
+
     fun appendReply(body: String, markdown: String, publishedAt: OffsetDateTime): String? {
         require(markdown.isNotBlank())
         if (reply != null) return null
@@ -183,8 +187,7 @@ internal data class SnsPost(
 
     fun applyEdit(body: String, markdown: String): String? {
         if (body != source.note.body || markdown.isBlank()) return null
-        val normalized = markdown.replace("\r\n", "\n").replace('\r', '\n')
-        val content = if (normalized.endsWith('\n')) normalized else "$normalized\n"
+        val content = markdown.replace("\r\n", "\n").replace('\r', '\n') + "\n"
         if (content == this.markdown) return body
 
         val opening = postFenceStart.matchAt(body, openingIndex)?.groups?.get(1) ?: return null

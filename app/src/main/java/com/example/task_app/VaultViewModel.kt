@@ -200,7 +200,7 @@ internal class VaultViewModel(application: Application) : AndroidViewModel(appli
         val path = post.source.note.path
         if (busy || snsComposer != null || !connection.includes(path)) return
         val date = path.dailyNoteDate() ?: return
-        snsComposer = SnsComposerState(date, path, body = post.markdown, editing = post)
+        snsComposer = SnsComposerState(date, path, body = post.editableMarkdown, editing = post)
     }
 
     fun openSnsReplyComposer(post: SnsPost) {
