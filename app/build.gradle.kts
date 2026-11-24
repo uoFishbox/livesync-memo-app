@@ -30,6 +30,7 @@ android {
         }
     }
     compileOptions {
+        isCoreLibraryDesugaringEnabled = true
         sourceCompatibility = JavaVersion.VERSION_11
         targetCompatibility = JavaVersion.VERSION_11
     }
@@ -75,6 +76,8 @@ dependencies {
     ksp(libs.androidx.room.compiler)
     implementation(libs.androidx.work.runtime)
     implementation(libs.okhttp.client)
+    implementation(libs.jsoup)
+    coreLibraryDesugaring(libs.desugar.nio)
     implementation(libs.diff.utils)
     implementation(libs.commonmark)
     implementation(libs.commonmark.autolink)

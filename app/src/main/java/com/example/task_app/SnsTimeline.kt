@@ -7,6 +7,7 @@ import android.content.Context
 import android.content.Intent
 import android.webkit.RenderProcessGoneDetail
 import android.webkit.WebResourceRequest
+import android.webkit.WebResourceResponse
 import android.webkit.WebView
 import android.webkit.WebViewClient
 import androidx.compose.foundation.isSystemInDarkTheme
@@ -44,13 +45,19 @@ import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.repeatOnLifecycle
 import java.time.LocalDate
 import java.time.ZoneId
+import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.cancel
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.conflate
 import kotlinx.coroutines.flow.flowOn
+import okhttp3.HttpUrl
+import org.json.JSONArray
 import org.json.JSONObject
 
 private const val POSTS_PER_PAGE = 20
+private const val MAX_ACTIVE_LINK_PREVIEWS = 4
 
 private data class TimelineWindow(
     val limit: Int,
@@ -292,6 +299,10 @@ private class TimelineView(
     private var applied: TimelineWindow? = null
     private var sentPosts: List<String> = emptyList()
     private var scrollToRestore = initialScroll
+    private val previewScope = CoroutineScope(Dispatchers.Main.immediate)
+    private val loadingLinks = mutableSetOf<HttpUrl>()
+    private val scanLinkPreviews = Runnable { loadVisibleLinkPreviews() }
+    private var scanningLinks = false
 
     @android.annotation.SuppressLint("SetJavaScriptEnabled")
     private fun configure(dark: Boolean, onFailure: () -> Unit) {
@@ -304,6 +315,24 @@ private class TimelineView(
             override fun onPageFinished(view: WebView, url: String) {
                 ready = true
                 updatePosts()
+            }
+
+            override fun shouldInterceptRequest(view: WebView, request: WebResourceRequest): WebResourceResponse? {
+                val url = request.url
+                if (url.host != SNS_THUMBNAIL_HOST) return null
+                val thumbnail = if (url.scheme == "https" && url.path == "/thumbnail") {
+                    url.getQueryParameter("url")?.let(::snsPreviewLink)?.let(SnsLinkPreviews::thumbnail)
+                } else {
+                    null
+                }
+                return if (thumbnail != null) {
+                    WebResourceResponse(
+                        thumbnail.mimeType, null, 200, "OK", mapOf("X-Content-Type-Options" to "nosniff"),
+                        thumbnail.bytes.inputStream(),
+                    )
+                } else {
+                    WebResourceResponse("text/plain", "UTF-8", 404, "Not Found", emptyMap(), null)
+                }
             }
 
             override fun shouldOverrideUrlLoading(view: WebView, request: WebResourceRequest): Boolean {
@@ -435,12 +464,139 @@ private class TimelineView(
                     onJumpHandled(jump.date)
                 }
                 if (nearEnd == "true" && window.hasMore) onLoadMore()
+                scheduleLinkPreviews()
             }
         }
     }
 
+    private fun scheduleLinkPreviews() {
+        if (!ready || windowVisibility != VISIBLE || scanningLinks ||
+            loadingLinks.size >= MAX_ACTIVE_LINK_PREVIEWS
+        ) return
+        removeCallbacks(scanLinkPreviews)
+        postDelayed(scanLinkPreviews, 120L)
+    }
+
+    private fun loadVisibleLinkPreviews() {
+        if (!ready || windowVisibility != VISIBLE) return
+        val available = MAX_ACTIVE_LINK_PREVIEWS - loadingLinks.size
+        if (available <= 0) return
+        scanningLinks = true
+        val loading = JSONArray(loadingLinks.map { it.toString() })
+        evaluateJavascript(
+            """
+            (() => {
+                const loading = new Set($loading);
+                const found = [];
+                const minY = -innerHeight / 2;
+                const maxY = innerHeight * 1.5;
+                for (const section of document.querySelector('main').children) {
+                    const sectionBounds = section.getBoundingClientRect();
+                    if (sectionBounds.top > maxY) break;
+                    if (sectionBounds.bottom < minY) continue;
+                    for (const article of section.querySelectorAll('article')) {
+                        const bounds = article.getBoundingClientRect();
+                        if (bounds.top > maxY || bounds.bottom < minY) continue;
+                        for (const slot of article.querySelectorAll('.post-link-slot')) {
+                            const url = slot.dataset.previewUrl;
+                            if (!loading.has(url)) {
+                                loading.add(url);
+                                found.push(url);
+                                if (found.length === $available) return found;
+                            }
+                        }
+                    }
+                }
+                return found;
+            })()
+            """.trimIndent(),
+        ) { result ->
+            scanningLinks = false
+            if (!ready || windowVisibility != VISIBLE || result?.startsWith("[") != true) {
+                return@evaluateJavascript
+            }
+            val candidates = JSONArray(result)
+            for (index in 0 until candidates.length()) {
+                val url = snsPreviewLink(candidates.getString(index)) ?: continue
+                if (!loadingLinks.add(url)) continue
+                previewScope.launch {
+                    try {
+                        val preview = SnsLinkPreviews.get(url)
+                        if (ready) showLinkPreview(url, preview)
+                    } finally {
+                        loadingLinks.remove(url)
+                        scheduleLinkPreviews()
+                    }
+                }
+            }
+        }
+    }
+
+    private fun showLinkPreview(url: HttpUrl, preview: SnsLinkPreview?) {
+        val data = preview?.let {
+            val thumbnail = it.image?.let { image ->
+                HttpUrl.Builder().scheme("https").host(SNS_THUMBNAIL_HOST)
+                    .addPathSegment("thumbnail").addQueryParameter("url", image.toString()).build()
+            }
+            JSONObject().put("title", it.title).put("description", it.description)
+                .put("site", it.siteName).put("image", thumbnail?.toString())
+        }
+        val key = JSONObject.quote(url.toString())
+        evaluateJavascript(
+            """
+            (() => {
+                const url = $key;
+                const data = $data;
+                for (const slot of document.querySelectorAll('.post-link-slot')) {
+                    if (slot.dataset.previewUrl !== url) continue;
+                    if (!data) {
+                        slot.remove();
+                        continue;
+                    }
+                    const card = document.createElement('a');
+                    card.className = 'post-link-card';
+                    card.href = url;
+                    if (data.image) {
+                        const image = document.createElement('img');
+                        image.alt = '';
+                        image.loading = 'lazy';
+                        image.addEventListener('error', () => image.remove(), {once: true});
+                        image.src = data.image;
+                        card.append(image);
+                    }
+                    const body = document.createElement('span');
+                    body.className = 'post-link-info';
+                    for (const field of ['title', 'description', 'site']) {
+                        if (!data[field]) continue;
+                        const text = document.createElement('span');
+                        text.className = 'post-link-' + field;
+                        text.textContent = data[field];
+                        body.append(text);
+                    }
+                    card.append(body);
+                    slot.replaceWith(card);
+                }
+            })()
+            """.trimIndent(),
+            null,
+        )
+    }
+
+    override fun onWindowVisibilityChanged(visibility: Int) {
+        super.onWindowVisibilityChanged(visibility)
+        if (visibility == VISIBLE) scheduleLinkPreviews()
+    }
+
+    override fun destroy() {
+        ready = false
+        removeCallbacks(scanLinkPreviews)
+        previewScope.cancel()
+        super.destroy()
+    }
+
     override fun onScrollChanged(left: Int, top: Int, oldLeft: Int, oldTop: Int) {
         super.onScrollChanged(left, top, oldLeft, oldTop)
+        if (top != oldTop) scheduleLinkPreviews()
         if (applied != null && scrollToRestore == 0 && top != oldTop) onScroll(top)
         if (ready && applied === requested && applied?.hasMore == true &&
             computeVerticalScrollRange() - top <= height * 1.5
@@ -491,6 +647,20 @@ private fun timelinePage(dark: Boolean): String = """
                         border-inline-start: 2px solid var(--border); }
         .post-body > :first-child { margin-block-start: 0; }
         .post-body > :last-child { margin-block-end: 0; }
+        .post-link-card { display: flex; align-items: stretch; overflow: hidden;
+                          margin-block: 8px 0; min-height: 52px;
+                          background: var(--code); border: 1px solid var(--border);
+                          border-radius: 10px; text-decoration: none; }
+        .post-link-card:active { background: var(--border); }
+        .post-link-card > img { width: 27%; max-width: 96px; min-height: 76px;
+                               height: auto; object-fit: cover; flex: none; }
+        .post-link-info { display: grid; align-content: center; gap: 3px;
+                          padding: 9px 10px; min-width: 0; }
+        .post-link-title, .post-link-description { display: -webkit-box; overflow: hidden;
+            -webkit-box-orient: vertical; -webkit-line-clamp: 2; line-height: 1.35; }
+        .post-link-title { font-size: 14px; font-weight: 600; }
+        .post-link-description, .post-link-site { font-size: 12px; color: var(--muted); }
+        .post-link-site { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
         p, ul, ol, pre, blockquote { margin-block: .5em; }
         ul, ol { padding-inline-start: 1.5em; }
         li > ul, li > ol { margin-block: 0; }

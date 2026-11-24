@@ -481,6 +481,56 @@ class SnsPostsTest {
     }
 
     @Test
+    fun preservesPreviewOrderAndSkipsDuplicateAndNonLinkUrls() {
+        val markdown = """
+            (https://example.com/a?a=1&b=2)
+            [記事](https://example.org/b#heading)
+            https://example.com/a?a=1&b=2
+            参照（https://example.net/ja）。
+            [https://example.net/keep。](https://example.net/keep。)
+            [内部](http://router.local/status)
+            ![画像](https://example.com/image.png)
+            `https://example.com/code`
+        """.trimIndent()
+        val body = checkNotNull(appendSnsPost("", markdown, postTime))
+        val post = dailyNotePosts(listOf(DailyNoteBody("2026-11-23.md", body))).single()
+        val card = SnsPostCache().render(post)
+
+        assertEquals(
+            listOf(
+                "https://example.com/a?a=1&b=2", "https://example.org/b#heading",
+                "https://example.net/ja", "https://example.net/keep%E3%80%82",
+            ),
+            card.links.map { it.toString() },
+        )
+        assertEquals(4, Regex("class=\"post-link-slot\"").findAll(card.html).count())
+        assertTrue(card.html.contains("href=\"https://example.net/ja\">https://example.net/ja</a>）。"))
+        assertTrue(card.html.contains("data-preview-url=\"https://example.com/a?a=1&amp;b=2\""))
+        assertTrue(card.html.contains("href=\"https://example.org/b#heading\">記事</a>"))
+    }
+
+    @Test
+    fun embedsImagesWithoutExpandingImageOnlyLinks() {
+        val markdown = """
+            ![](https://example.org/image)
+            ![https://example.org/alt](https://example.org/other-image)
+            [![](https://example.org/photo)](https://example.org/gallery)
+            [**![](https://example.org/formatted)** ![写真][photo]](https://example.org/album)
+            [記事を読む ![写真][photo]](https://example.org/article)
+
+            [photo]: https://example.org/reference-image
+        """.trimIndent()
+        val body = checkNotNull(appendSnsPost("", markdown, postTime))
+        val post = dailyNotePosts(listOf(DailyNoteBody("2026-11-23.md", body))).single()
+        val card = SnsPostCache().render(post)
+
+        assertEquals(listOf("https://example.org/article"), card.links.map { it.toString() })
+        assertEquals(1, Regex("class=\"post-link-slot\"").findAll(card.html).count())
+        assertTrue(card.html.contains("<img src=\"https://example.org/image\""))
+        assertTrue(card.html.contains("href=\"https://example.org/gallery\"><img src=\"https://example.org/photo\""))
+    }
+
+    @Test
     fun rendersMarkdownAndEscapesActiveContent() {
         val markdown = """
             ## 見出し

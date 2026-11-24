@@ -5,6 +5,7 @@ import java.time.OffsetDateTime
 import java.time.format.DateTimeFormatter
 import java.time.format.DateTimeParseException
 import java.util.UUID
+import okhttp3.HttpUrl
 import org.commonmark.ext.autolink.AutolinkExtension
 import org.commonmark.ext.autolink.AutolinkType
 import org.commonmark.ext.gfm.strikethrough.StrikethroughExtension
@@ -14,14 +15,20 @@ import org.commonmark.ext.task.list.items.TaskListItemsExtension
 import org.commonmark.node.AbstractVisitor
 import org.commonmark.node.CustomNode
 import org.commonmark.node.FencedCodeBlock
+import org.commonmark.node.HardLineBreak
 import org.commonmark.node.Heading
 import org.commonmark.node.HtmlBlock
+import org.commonmark.node.Image
+import org.commonmark.node.Link
 import org.commonmark.node.ListItem
 import org.commonmark.node.Node
+import org.commonmark.node.SoftLineBreak
+import org.commonmark.node.Text
 import org.commonmark.parser.IncludeSourceSpans
 import org.commonmark.parser.Parser
 import org.commonmark.renderer.NodeRenderer
 import org.commonmark.renderer.html.HtmlRenderer
+import org.commonmark.renderer.html.HtmlWriter
 
 private val previewExtensions = listOf(
     StrikethroughExtension.create(),
@@ -36,7 +43,7 @@ private val snsPostParser = Parser.builder()
     .extensions(previewExtensions + AutolinkExtension.builder()
         .linkTypes(AutolinkType.URL, AutolinkType.WWW)
         .build())
-    .includeSourceSpans(IncludeSourceSpans.BLOCKS)
+    .includeSourceSpans(IncludeSourceSpans.BLOCKS_AND_INLINES)
     .build()
 private val previewRenderer = HtmlRenderer.builder()
     .extensions(previewExtensions)
@@ -237,7 +244,11 @@ internal const val SnsReplyScheme = "taskapp-reply"
 internal const val SnsCopyScheme = "taskapp-copy"
 internal const val SnsDeleteScheme = "taskapp-delete"
 
-internal data class SnsPostPreview(val html: String, val tasks: Map<String, SnsTaskEdit>)
+internal data class SnsPostPreview(
+    val html: String,
+    val tasks: Map<String, SnsTaskEdit>,
+    val links: Set<HttpUrl>,
+)
 
 private class SnsTaskLink(
     val url: String,
@@ -251,7 +262,16 @@ private val snsTaskMarker = Regex("""[ \t]*\[([ xX\t])][ \t]+""")
 internal fun renderSnsPost(post: SnsPost): SnsPostPreview {
     val document = snsPostParser.parse(post.markdown)
     val tasks = mutableMapOf<String, SnsTaskEdit>()
+    val links = linkedSetOf<HttpUrl>()
     document.accept(object : AbstractVisitor() {
+        override fun visit(link: Link) {
+            if (link.hasOnlyImages()) return
+            link.trimSnsAutolinkPunctuation()
+            snsPreviewLink(link.destination)?.let(links::add)
+        }
+
+        override fun visit(image: Image) = Unit
+
         override fun visit(listItem: ListItem) {
             val marker = listItem.firstChild as? TaskListItemMarker
             if (marker != null) {
@@ -264,7 +284,33 @@ internal fun renderSnsPost(post: SnsPost): SnsPostPreview {
             visitChildren(listItem)
         }
     })
-    return SnsPostPreview(previewRenderer.render(document), tasks)
+    return SnsPostPreview(previewRenderer.render(document), tasks, links)
+}
+
+private fun Link.hasOnlyImages(): Boolean {
+    var hasImage = false
+    fun isImageContent(node: Node): Boolean = when (node) {
+        is Image -> {
+            hasImage = true
+            true
+        }
+        is Text -> node.literal.isBlank()
+        is HardLineBreak, is SoftLineBreak -> true
+        else -> node.firstChild != null && generateSequence(node.firstChild) { it.next }.all(::isImageContent)
+    }
+    return generateSequence(firstChild) { it.next }.all(::isImageContent) && hasImage
+}
+
+private fun Link.trimSnsAutolinkPunctuation() {
+    val text = firstChild as? Text ?: return
+    // The autolink extension gives the generated link and its label the same source span.
+    if (sourceSpans.isEmpty() || sourceSpans != text.sourceSpans) return
+    val cleaned = text.literal.trimEnd { it in "。、，．；：！？）】」』〉》" }
+    val punctuation = text.literal.substring(cleaned.length)
+    if (punctuation.isEmpty() || !destination.endsWith(punctuation)) return
+    destination = destination.removeSuffix(punctuation)
+    text.literal = cleaned
+    insertAfter(Text(punctuation))
 }
 
 private fun SnsPost.taskLink(marker: TaskListItemMarker): SnsTaskLink? {
@@ -350,6 +396,11 @@ internal class SnsPostCache {
                 </details></header>""",
             )
             append("<div class=\"post-body\">").append(preview.html).append("</div>")
+            val writer = HtmlWriter(this)
+            for (link in preview.links) {
+                writer.tag("div", mapOf("class" to "post-link-slot", "data-preview-url" to link.toString()))
+                writer.tag("/div")
+            }
             if (post.reply == null) {
                 append("<a class=\"post-reply\" href=\"$SnsReplyScheme:$id\" aria-label=\"返信\">")
                 append(
