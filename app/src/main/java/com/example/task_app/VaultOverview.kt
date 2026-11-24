@@ -210,7 +210,6 @@ internal fun VaultOverview(
         val open = {
             focusManager.clearFocus(force = true)
             keyboard?.hide()
-            snsMode = false
             calendarMode = VaultCalendarMode.Timeline
         }
         openingTimeline = true
@@ -228,8 +227,8 @@ internal fun VaultOverview(
 
     BackHandler {
         when {
-            snsMode -> snsMode = false
             calendarMode == VaultCalendarMode.Timeline -> changeCalendarMode(VaultCalendarMode.Month)
+            snsMode -> snsMode = false
             returnToSns -> leaveNote(::showSns)
             else -> leaveNote(onExit)
         }
