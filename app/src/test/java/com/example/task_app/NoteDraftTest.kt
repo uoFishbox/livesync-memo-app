@@ -9,6 +9,17 @@ class NoteDraftTest {
     private val version = RemoteRevision("note.md", "2-b")
 
     @Test
+    fun newDraftUsesTheRequestedIssueState() {
+        val conflicted = initial.stageDraft("local", initial, null).copy(issue = CONFLICT)
+
+        val preserved = conflicted.stageDraft("updated", conflicted, null, issue = conflicted.issue)
+        val cleared = conflicted.stageDraft("updated", conflicted, null, issue = null)
+
+        assertEquals(CONFLICT, preserved.issue)
+        assertNull(cleared.issue)
+    }
+
+    @Test
     fun multipleAutosavesKeepLatestDraftWhenOlderUploadFinishes() {
         val first = initial.stageDraft("first", initial, null)
         val second = first.stageDraft("second", first, first)

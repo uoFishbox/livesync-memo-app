@@ -132,8 +132,7 @@ internal class NoteRepository(private val database: NoteDatabase, private val cl
         val scope = connection.scope
         return database.withTransaction {
             val current = dao.find(scope, path) ?: Note(scope, path)
-            val inFlight = uploading?.takeIf { it.scope == scope && it.path == path }
-            current.stageDraft(body, source, inFlight).also { dao.save(it) }
+            saveDraft(current, body, issue = null, source = source)
         }
     }
 
@@ -144,8 +143,7 @@ internal class NoteRepository(private val database: NoteDatabase, private val cl
             val current = dao.find(connection.scope, path) ?: Note(connection.scope, path)
             val body = checkNotNull(appendSnsPost(current.body, markdown, OffsetDateTime.now()))
             if (!body.fitsVaultLimit()) return@withTransaction false
-            val inFlight = uploading?.takeIf { it.scope == current.scope && it.path == path }
-            dao.save(current.stageDraft(body, current, inFlight).copy(issue = current.issue))
+            saveDraft(current, body, issue = current.issue)
             true
         }
 
@@ -181,8 +179,7 @@ internal class NoteRepository(private val database: NoteDatabase, private val cl
         val body = change(current.body) ?: return@withTransaction SnsPostSaveResult.Changed
         if (body == current.body) return@withTransaction SnsPostSaveResult.Saved
         if (!body.fitsVaultLimit()) return@withTransaction SnsPostSaveResult.TooLarge
-        val inFlight = uploading?.takeIf { it.scope == current.scope && it.path == path }
-        dao.save(current.stageDraft(body, current, inFlight).copy(issue = current.issue))
+        saveDraft(current, body, issue = current.issue)
         SnsPostSaveResult.Saved
     }
 
@@ -215,9 +212,21 @@ internal class NoteRepository(private val database: NoteDatabase, private val cl
         require(connection.includes(path))
         val current = dao.find(connection.scope, path) ?: return@withTransaction false
         val body = change(current) ?: return@withTransaction false
-        val inFlight = uploading?.takeIf { it.scope == current.scope && it.path == path }
-        dao.save(current.stageDraft(body, current, inFlight).copy(issue = current.issue))
+        saveDraft(current, body, issue = current.issue)
         true
+    }
+
+    // Call within the transaction that read the current note.
+    private suspend fun saveDraft(
+        current: Note,
+        body: String,
+        issue: String?,
+        source: Note? = current,
+    ): Note {
+        val inFlight = uploading?.takeIf { it.scope == current.scope && it.path == current.path }
+        val draft = current.stageDraft(body, source, inFlight, issue)
+        dao.save(draft)
+        return draft
     }
 
     suspend fun resolve(note: Note, keepDraft: Boolean): Boolean = database.withTransaction {
@@ -521,7 +530,12 @@ internal class NoteRepository(private val database: NoteDatabase, private val cl
 
 }
 
-internal fun Note.stageDraft(body: String, source: Note?, uploading: Note?): Note {
+internal fun Note.stageDraft(
+    body: String,
+    source: Note?,
+    uploading: Note?,
+    issue: String? = null,
+): Note {
     val sourceDraft = source?.draft
     val followsCurrent = source?.draftId != null && source.draftId == draftId && sourceDraft == draft
     val sourceAccepted = sourceDraft != null && sourceDraft == remoteBody
@@ -545,7 +559,7 @@ internal fun Note.stageDraft(body: String, source: Note?, uploading: Note?): Not
         draft = body,
         sourceDraft = ancestor,
         draftId = UUID.randomUUID().toString(),
-        issue = null,
+        issue = issue,
     )
 }
 
