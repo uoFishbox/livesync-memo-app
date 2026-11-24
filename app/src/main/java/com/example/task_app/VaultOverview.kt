@@ -49,7 +49,6 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.mutableStateOf
@@ -113,7 +112,7 @@ internal fun VaultOverview(
     snsTimeline: @Composable (LocalDate?, (LocalDate) -> Unit, (String) -> Unit, Modifier) -> Unit,
     onComposePost: (LocalDate, String?) -> Unit,
     onClearEditorFocus: () -> Unit,
-    onLeave: (onSaved: () -> Unit, onFailure: () -> Unit) -> Unit,
+    onLeave: SaveBeforeNavigation,
     onDiscard: () -> Unit,
     onExit: () -> Unit,
     onCreate: (LocalDate) -> Unit,
@@ -134,133 +133,33 @@ internal fun VaultOverview(
     val keepEnabledIconColor = busy && !busyIconColorDelayElapsed
 
     val today = currentDate()
-    var selectedDay by rememberSaveable { mutableStateOf(today.toEpochDay()) }
-    // Keep the note and SNS panel on their current day until the timeline closes.
-    var timelineDay by rememberSaveable { mutableStateOf<Long?>(null) }
-    var calendarJumpRequest by remember { mutableIntStateOf(0) }
-    var showDateJump by rememberSaveable { mutableStateOf(false) }
-    val selectedDate = LocalDate.ofEpochDay(timelineDay ?: selectedDay)
-    val editorDate = LocalDate.ofEpochDay(selectedDay)
-    val notes = overview?.dates?.get(editorDate).orEmpty()
-    var selectedPath by rememberSaveable { mutableStateOf<String?>(null) }
-    val path = editedPath ?: selectedPath ?: notes.firstOrNull()?.path
-    var taskToReveal by remember { mutableStateOf<TaskLocation?>(null) }
-    LaunchedEffect(path) {
-        if (taskToReveal?.path != path) taskToReveal = null
+    val navigation = rememberSaveable(saver = VaultNavigationSaver) {
+        VaultNavigationState(VaultSelection(editorDate = today))
     }
-    var afterDiscard by remember { mutableStateOf<(() -> Unit)?>(null) }
-    var editorReset by remember { mutableIntStateOf(0) }
-    var calendarMode by rememberSaveable { mutableStateOf(VaultCalendarMode.Compact) }
-    var snsMode by rememberSaveable { mutableStateOf(true) }
-    var returnToSns by rememberSaveable { mutableStateOf(false) }
-    var snsJumpDay by rememberSaveable { mutableStateOf<Long?>(null) }
-    var openingTimeline by remember { mutableStateOf(false) }
+    val selection = navigation.selection
+    val editorDate = selection.editorDate
+    val selectedDate = selection.calendarDate
+    val calendarMode = selection.calendarMode
+    val snsMode = selection.snsVisible
+    val openingTimeline = navigation.openingTimeline
+    val notes = overview?.dates?.get(editorDate).orEmpty()
+    val path = editedPath ?: selection.notePath ?: notes.firstOrNull()?.path
+    val currentNoteInDay = path == null || notes.any { it.path == path }
+    LaunchedEffect(path) { navigation.clearTaskRevealForOtherNote(path) }
+
+    var showDateJump by rememberSaveable { mutableStateOf(false) }
     val focusManager = LocalFocusManager.current
     val keyboard = LocalSoftwareKeyboardController.current
 
-    fun leaveNote(action: () -> Unit) {
-        onLeave(action) { afterDiscard = action }
-    }
-
-    fun changesDayOrNote(day: Long): Boolean =
-        day != selectedDay || (path != null && notes.none { it.path == path })
-
-    fun applySelectedDay(day: Long, changesDayOrNote: Boolean) {
-        if (changesDayOrNote) {
-            selectedDay = day
-            selectedPath = null
-        }
-        if (snsMode) snsJumpDay = day
-    }
-
-    fun applyTimelineSelection() {
-        val day = timelineDay ?: return
-        applySelectedDay(day, changesDayOrNote(day))
-        timelineDay = null
-    }
-
-    fun selectDate(date: LocalDate, recenterCalendar: Boolean = false) {
-        val day = date.toEpochDay()
-        if (calendarMode == VaultCalendarMode.Timeline) {
-            timelineDay = day
-            if (recenterCalendar) calendarJumpRequest++
-            return
-        }
-
-        val changesSelection = changesDayOrNote(day)
-        val navigate: () -> Unit = {
-            applySelectedDay(day, changesSelection)
-            if (recenterCalendar) calendarJumpRequest++
-        }
-        if (changesSelection && !snsMode) leaveNote(navigate) else navigate()
-    }
-
-    fun goToToday() = selectDate(currentDate(), recenterCalendar = true)
-
-    fun hideSns() {
-        snsMode = false
-        snsJumpDay = null
-    }
-
-    fun openNote(notePath: String) {
-        selectedDay = notePath.dailyNoteDate()?.toEpochDay() ?: timelineDay ?: selectedDay
-        timelineDay = null
-        selectedPath = notePath
-        if (calendarMode == VaultCalendarMode.Timeline) calendarMode = VaultCalendarMode.Month
-        hideSns()
-    }
-
-    fun openTask(task: TaskLocation, onOpened: () -> Unit = {}) {
-        leaveNote {
-            openNote(task.path)
-            returnToSns = false
-            taskToReveal = task
-            onOpened()
-        }
-    }
-
-    fun showSns() {
+    fun hideKeyboard() {
         focusManager.clearFocus(force = true)
         keyboard?.hide()
-        returnToSns = false
-        snsMode = true
-        applyTimelineSelection()
     }
 
     fun createItem(task: Boolean) = onCreateItem(editorDate, task)
 
-    fun changeCalendarMode(mode: VaultCalendarMode) {
-        if (busy || openingTimeline || mode == calendarMode) return
-        if (mode != VaultCalendarMode.Timeline) {
-            applyTimelineSelection()
-            calendarMode = mode
-            return
-        }
-        val open = {
-            focusManager.clearFocus(force = true)
-            keyboard?.hide()
-            calendarMode = VaultCalendarMode.Timeline
-        }
-        openingTimeline = true
-        onLeave(
-            {
-                openingTimeline = false
-                open()
-            },
-            {
-                openingTimeline = false
-                afterDiscard = open
-            },
-        )
-    }
-
     BackHandler {
-        when {
-            calendarMode == VaultCalendarMode.Timeline -> changeCalendarMode(VaultCalendarMode.Month)
-            snsMode -> hideSns()
-            returnToSns -> leaveNote(::showSns)
-            else -> leaveNote(onExit)
-        }
+        navigation.handleBack(busy, currentNoteInDay, onLeave, ::hideKeyboard, onExit)
     }
 
     // The compose button floats over the SNS timeline, and over the day timeline once the
@@ -288,12 +187,11 @@ internal fun VaultOverview(
         onCompleteTask = onCompleteTask,
         requestedTask = requestedTask,
         onNoteRequestHandled = onNoteRequestHandled,
-        onOpenTask = ::openTask,
+        onOpenTask = { task, onOpened -> navigation.openTask(task, onLeave, onOpened) },
     ) { modifier, openDrawer ->
         val openTasks = {
             onClearEditorFocus()
-            focusManager.clearFocus(force = true)
-            keyboard?.hide()
+            hideKeyboard()
             openDrawer()
         }
         val toolbar: @Composable (Modifier) -> Unit = { toolbarGesture ->
@@ -314,7 +212,7 @@ internal fun VaultOverview(
                         daysFromToday = selectedDate.toEpochDay() - today.toEpochDay(),
                         enabled = !busy && !openingTimeline,
                         keepEnabledColors = keepEnabledIconColor,
-                        onClick = ::goToToday,
+                        onClick = { navigation.selectDate(currentDate(), currentNoteInDay, onLeave, recenterCalendar = true) },
                         onLongClick = { showDateJump = true },
                     )
                     Row(
@@ -327,11 +225,7 @@ internal fun VaultOverview(
                         Switch(
                             checked = snsMode,
                             onCheckedChange = { open ->
-                                if (open) {
-                                    leaveNote(::showSns)
-                                } else {
-                                    hideSns()
-                                }
+                                navigation.setSnsVisible(open, currentNoteInDay, onLeave, ::hideKeyboard)
                             },
                             enabled = !busy && !openingTimeline,
                             modifier = Modifier.semantics { contentDescription = snsModeLabel },
@@ -351,7 +245,7 @@ internal fun VaultOverview(
                             },
                         )
                         IconButton(
-                            onClick = { leaveNote(onSettings) },
+                            onClick = { navigation.leaveNote(onLeave, onSettings) },
                             enabled = !busy,
                             modifier = Modifier.size(40.dp),
                             colors = toolbarIconColors,
@@ -371,7 +265,9 @@ internal fun VaultOverview(
             mode = calendarMode,
             enabled = !busy && !openingTimeline,
             waitingForSave = openingTimeline,
-            onModeChange = ::changeCalendarMode,
+            onModeChange = { mode ->
+                navigation.changeCalendarMode(mode, busy, currentNoteInDay, onLeave, ::hideKeyboard)
+            },
             editor = { toolbarSwipeModifier ->
                 if (snsMode) {
                     Column(Modifier.fillMaxSize()) {
@@ -379,15 +275,9 @@ internal fun VaultOverview(
                             VaultError(error, Modifier.padding(horizontal = 16.dp, vertical = 8.dp))
                         }
                         snsTimeline(
-                            snsJumpDay?.let(LocalDate::ofEpochDay),
-                            { date -> if (snsJumpDay == date.toEpochDay()) snsJumpDay = null },
-                            { notePath ->
-                                leaveNote {
-                                    openNote(notePath)
-                                    taskToReveal = null
-                                    returnToSns = true
-                                }
-                            },
+                            selection.snsJumpDate,
+                            navigation::acknowledgeSnsJump,
+                            { notePath -> navigation.openSnsNote(notePath, onLeave) },
                             Modifier.weight(1f).fillMaxWidth().openTasksOnSwipe(openTasks),
                         )
                     }
@@ -403,7 +293,7 @@ internal fun VaultOverview(
                             ) {
                                 editor(
                                     path,
-                                    editorReset,
+                                    navigation.editorReset,
                                     // A day without a note creates it from the editor area or the toolbar.
                                     if (path == null && !loadingNotes) {
                                         NewNoteActions(
@@ -413,7 +303,7 @@ internal fun VaultOverview(
                                     } else {
                                         null
                                     },
-                                    taskToReveal?.takeIf { it.path == path },
+                                    navigation.taskToReveal?.takeIf { it.path == path },
                                     toolbarSwipeModifier,
                                 )
                             }
@@ -424,7 +314,7 @@ internal fun VaultOverview(
                                 ) {
                                     items(notes, key = { it.path }) { note ->
                                         NoteRow(note, selected = note.path == path, enabled = !busy) {
-                                            if (note.path != path) leaveNote { selectedPath = note.path }
+                                            navigation.selectNote(note.path, path, onLeave)
                                         }
                                     }
                                 }
@@ -442,8 +332,8 @@ internal fun VaultOverview(
                     keepEnabledIconColor = keepEnabledIconColor && !openingTimeline,
                     compact = compact,
                     active = compact == (calendarMode == VaultCalendarMode.Compact),
-                    calendarJumpRequest = calendarJumpRequest,
-                    onSelect = { date -> selectDate(date) },
+                    calendarJumpRequest = navigation.calendarJumpRequest,
+                    onSelect = { date -> navigation.selectDate(date, currentNoteInDay, onLeave) },
                 )
             },
             timeline = {
@@ -455,7 +345,7 @@ internal fun VaultOverview(
                     busy = busy,
                     editedPath = editedPath,
                     onCompleteTask = onCompleteTask,
-                    onOpenTask = { task -> openTask(task) },
+                    onOpenTask = { task -> navigation.openTask(task, onLeave) {} },
                 )
             },
             toolbar = toolbar,
@@ -469,27 +359,22 @@ internal fun VaultOverview(
             onDismiss = { showDateJump = false },
             onJump = { date ->
                 showDateJump = false
-                selectDate(date, recenterCalendar = true)
+                navigation.selectDate(date, currentNoteInDay, onLeave, recenterCalendar = true)
             },
         )
     }
-    afterDiscard?.let { action ->
+    if (navigation.needsDiscardConfirmation) {
         AlertDialog(
-            onDismissRequest = { afterDiscard = null },
+            onDismissRequest = navigation::dismissDiscard,
             title = { Text(stringResource(R.string.vault_discard_title)) },
             text = { Text(stringResource(R.string.vault_discard_body)) },
             confirmButton = {
-                TextButton(onClick = {
-                    afterDiscard = null
-                    onDiscard()
-                    editorReset++
-                    action()
-                }) {
+                TextButton(onClick = { navigation.confirmDiscard(onDiscard) }) {
                     Text(stringResource(R.string.vault_discard), color = MaterialTheme.colorScheme.error)
                 }
             },
             dismissButton = {
-                TextButton(onClick = { afterDiscard = null }) { Text(stringResource(R.string.vault_cancel)) }
+                TextButton(onClick = navigation::dismissDiscard) { Text(stringResource(R.string.vault_cancel)) }
             },
         )
     }
