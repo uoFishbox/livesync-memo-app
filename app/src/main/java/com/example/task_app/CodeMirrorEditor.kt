@@ -140,6 +140,7 @@ internal fun CodeMirrorEditor(
     newNote: NewNoteActions? = null,
     placeholder: String? = null,
     showVerticalScrollBar: Boolean = true,
+    beforeToolbar: (@Composable () -> Unit)? = null,
 ) {
     val currentOnEdit by rememberUpdatedState(onEdit)
     val dark = isSystemInDarkTheme()
@@ -204,6 +205,7 @@ internal fun CodeMirrorEditor(
                     Text(stringResource(R.string.vault_calendar_create))
                 }
             }
+            beforeToolbar?.invoke()
             HorizontalDivider()
             // A compact bar: the touch targets are trimmed to the button's own 40dp surface so the
             // icons sit closer together and the row stays out of the way of the text.

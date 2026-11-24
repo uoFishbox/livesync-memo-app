@@ -4,6 +4,7 @@ import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.FastOutLinearInEasing
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
@@ -12,7 +13,6 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.material3.BottomSheetDefaults
 import androidx.compose.material3.Button
 import androidx.compose.material3.ExperimentalMaterial3Api
-import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.ModalBottomSheetProperties
@@ -94,7 +94,6 @@ internal fun SnsComposerDialog(
             shouldDismissOnClickOutside = false,
         ),
     ) {
-        val colors = MaterialTheme.colorScheme
         val keyboard = LocalSoftwareKeyboardController.current
 
         val view = LocalView.current
@@ -131,6 +130,16 @@ internal fun SnsComposerDialog(
                 }
             }
 
+            val daysFromToday = ChronoUnit.DAYS.between(LocalDate.now(), composer.date)
+            val relativeDate = when {
+                daysFromToday == -2L -> stringResource(R.string.vault_sns_destination_day_before_yesterday)
+                daysFromToday == -1L -> stringResource(R.string.vault_sns_destination_yesterday)
+                daysFromToday == 0L -> stringResource(R.string.vault_calendar_today)
+                daysFromToday == 1L -> stringResource(R.string.vault_sns_destination_tomorrow)
+                daysFromToday == 2L -> stringResource(R.string.vault_sns_destination_day_after_tomorrow)
+                daysFromToday < 0 -> stringResource(R.string.vault_relative_days_ago, -daysFromToday)
+                else -> stringResource(R.string.vault_relative_days_from_now, daysFromToday)
+            }
             val bodyLabel = stringResource(R.string.vault_sns_post_body)
             CodeMirrorEditor(
                 document = document,
@@ -146,28 +155,19 @@ internal fun SnsComposerDialog(
                 showVerticalScrollBar = sheetState.currentValue == SheetValue.Expanded &&
                     sheetState.targetValue == SheetValue.Expanded && !dismissing && !composer.finished,
                 placeholder = stringResource(placeholder),
+                beforeToolbar = {
+                    Box(
+                        modifier = Modifier.fillMaxWidth().padding(bottom = 4.dp),
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        DatePill(label = relativeDate, isToday = daysFromToday == 0L)
+                    }
+                },
                 modifier = Modifier.weight(1f).fillMaxWidth()
                     .semantics { contentDescription = bodyLabel },
             )
 
             composer.error?.let { VaultError(it, Modifier.padding(bottom = 12.dp)) }
-            HorizontalDivider()
-            val daysFromToday = ChronoUnit.DAYS.between(LocalDate.now(), composer.date)
-            val relativeDate = when {
-                daysFromToday == -2L -> stringResource(R.string.vault_sns_destination_day_before_yesterday)
-                daysFromToday == -1L -> stringResource(R.string.vault_sns_destination_yesterday)
-                daysFromToday == 0L -> stringResource(R.string.vault_calendar_today)
-                daysFromToday == 1L -> stringResource(R.string.vault_sns_destination_tomorrow)
-                daysFromToday == 2L -> stringResource(R.string.vault_sns_destination_day_after_tomorrow)
-                daysFromToday < 0 -> stringResource(R.string.vault_relative_days_ago, -daysFromToday)
-                else -> stringResource(R.string.vault_relative_days_from_now, daysFromToday)
-            }
-            Text(
-                stringResource(R.string.vault_sns_post_destination, relativeDate),
-                modifier = Modifier.padding(vertical = 12.dp),
-                style = MaterialTheme.typography.labelMedium,
-                color = colors.onSurfaceVariant,
-            )
         }
     }
 }

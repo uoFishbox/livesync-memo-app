@@ -523,9 +523,33 @@ private fun TodayButton(
         else -> stringResource(R.string.vault_relative_days_from_now, daysFromToday)
     }
     val actionLabel = stringResource(R.string.vault_calendar_go_to_today)
-    val colors = ButtonDefaults.filledTonalButtonColors()
-    val showEnabledColors = enabled || keepEnabledColors
+    DatePill(
+        label = relativeDate,
+        isToday = isToday,
+        showEnabledColors = enabled || keepEnabledColors,
+        rowModifier = Modifier.combinedClickable(
+            enabled = enabled,
+            role = Role.Button,
+            onLongClickLabel = stringResource(R.string.vault_calendar_jump_by_days),
+            onLongClick = onLongClick,
+            onClick = onClick,
+        ).semantics {
+            contentDescription = actionLabel
+            stateDescription = relativeDate
+        },
+        labelModifier = Modifier.clearAndSetSemantics {},
+    )
+}
 
+@Composable
+internal fun DatePill(
+    label: String,
+    isToday: Boolean,
+    showEnabledColors: Boolean = true,
+    rowModifier: Modifier = Modifier,
+    labelModifier: Modifier = Modifier,
+) {
+    val colors = ButtonDefaults.filledTonalButtonColors()
     Surface(
         shape = CircleShape,
         color = if (showEnabledColors) colors.containerColor else colors.disabledContainerColor,
@@ -533,17 +557,7 @@ private fun TodayButton(
     ) {
         Row(
             modifier = Modifier.width(96.dp).heightIn(min = 40.dp)
-                .combinedClickable(
-                    enabled = enabled,
-                    role = Role.Button,
-                    onLongClickLabel = stringResource(R.string.vault_calendar_jump_by_days),
-                    onLongClick = onLongClick,
-                    onClick = onClick,
-                )
-                .semantics {
-                    contentDescription = actionLabel
-                    stateDescription = relativeDate
-                }
+                .then(rowModifier)
                 .padding(horizontal = 8.dp, vertical = 4.dp),
             horizontalArrangement = Arrangement.Center,
             verticalAlignment = Alignment.CenterVertically,
@@ -555,8 +569,8 @@ private fun TodayButton(
             )
             Spacer(Modifier.width(4.dp))
             Text(
-                relativeDate,
-                modifier = Modifier.clearAndSetSemantics {},
+                label,
+                modifier = labelModifier,
                 style = MaterialTheme.typography.labelLarge,
             )
         }
