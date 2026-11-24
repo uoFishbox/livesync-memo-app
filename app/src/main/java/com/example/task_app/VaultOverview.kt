@@ -264,6 +264,22 @@ internal fun VaultOverview(
         }
     }
 
+    // The compose button floats over the SNS timeline, and over the day timeline once the
+    // calendar has moved up so that the timeline is the panel at the bottom of the screen.
+    val snsComposeButton: @Composable () -> Unit = {
+        Box(Modifier.padding(16.dp)) {
+            FloatingActionButton(
+                onClick = { onComposePost(editorDate, path) },
+                shape = CircleShape,
+            ) {
+                Icon(
+                    painterResource(R.drawable.ic_vault_add),
+                    contentDescription = stringResource(R.string.vault_sns_compose),
+                )
+            }
+        }
+    }
+
     VaultTaskLayout(
         error = error,
         tasks = overview?.tasks,
@@ -359,34 +375,22 @@ internal fun VaultOverview(
             onModeChange = ::changeCalendarMode,
             editor = { toolbarSwipeModifier ->
                 if (snsMode) {
-                    Box(Modifier.fillMaxSize()) {
-                        Column(Modifier.fillMaxSize()) {
-                            if (error != null) {
-                                VaultError(error, Modifier.padding(horizontal = 16.dp, vertical = 8.dp))
-                            }
-                            snsTimeline(
-                                snsJumpDay?.let(LocalDate::ofEpochDay),
-                                { date -> if (snsJumpDay == date.toEpochDay()) snsJumpDay = null },
-                                { notePath ->
-                                    leaveNote {
-                                        openNote(notePath)
-                                        taskToReveal = null
-                                        returnToSns = true
-                                    }
-                                },
-                                Modifier.weight(1f).fillMaxWidth().openTasksOnSwipe(openTasks),
-                            )
+                    Column(Modifier.fillMaxSize()) {
+                        if (error != null) {
+                            VaultError(error, Modifier.padding(horizontal = 16.dp, vertical = 8.dp))
                         }
-                        FloatingActionButton(
-                            onClick = { onComposePost(editorDate, path) },
-                            modifier = Modifier.align(Alignment.BottomEnd).padding(16.dp),
-                            shape = CircleShape,
-                        ) {
-                            Icon(
-                                painterResource(R.drawable.ic_vault_add),
-                                contentDescription = stringResource(R.string.vault_sns_compose),
-                            )
-                        }
+                        snsTimeline(
+                            snsJumpDay?.let(LocalDate::ofEpochDay),
+                            { date -> if (snsJumpDay == date.toEpochDay()) snsJumpDay = null },
+                            { notePath ->
+                                leaveNote {
+                                    openNote(notePath)
+                                    taskToReveal = null
+                                    returnToSns = true
+                                }
+                            },
+                            Modifier.weight(1f).fillMaxWidth().openTasksOnSwipe(openTasks),
+                        )
                     }
                 } else {
                     BoxWithConstraints(Modifier.fillMaxSize()) {
@@ -456,6 +460,7 @@ internal fun VaultOverview(
                 )
             },
             toolbar = toolbar,
+            floatingAction = if (snsMode) snsComposeButton else null,
         )
     }
     if (showDateJump) {

@@ -60,6 +60,8 @@ internal fun VaultCalendarTimelineLayout(
     calendar: @Composable (compact: Boolean) -> Unit,
     timeline: @Composable () -> Unit,
     toolbar: @Composable (Modifier) -> Unit,
+    // Floats above whichever panel sits at the bottom of the screen.
+    floatingAction: (@Composable () -> Unit)? = null,
 ) {
     val anchor = mode.anchor
     val currentMode by rememberUpdatedState(mode)
@@ -208,6 +210,9 @@ internal fun VaultCalendarTimelineLayout(
                     }
                 }
                 Box { timeline() }
+                if (floatingAction != null) {
+                    Box { floatingAction() }
+                }
             },
         ) { measurables, constraints ->
             val width = constraints.maxWidth
@@ -220,12 +225,24 @@ internal fun VaultCalendarTimelineLayout(
             val panelConstraints = Constraints.fixed(width, panelHeight)
             val editorPlaceable = measurables[0].measure(panelConstraints)
             val timelinePlaceable = measurables[2].measure(panelConstraints)
+            val floatingPlaceable = if (floatingAction == null) {
+                null
+            } else {
+                measurables[3].measure(Constraints(maxWidth = width, maxHeight = height))
+            }
 
             layout(width, height) {
                 val shift = (progress.coerceAtLeast(0f) * panelHeight).roundToInt()
                 if (shift < panelHeight) editorPlaceable.placeRelative(0, -shift)
                 calendarPlaceable.placeRelative(0, panelHeight - shift)
                 if (shift > 0) timelinePlaceable.placeRelative(0, height - shift)
+                floatingPlaceable?.let { placeable ->
+                    // Ride along with the drag: above the calendar while the editor is up,
+                    // then over the timeline that is revealed at the bottom.
+                    val reveal = if (panelHeight > 0) shift.toFloat() / panelHeight else 1f
+                    val bottom = panelHeight - shift + (height - panelHeight + shift) * reveal
+                    placeable.placeRelative(width - placeable.width, (bottom - placeable.height).roundToInt())
+                }
             }
         }
         toolbar(swipeGesture)
