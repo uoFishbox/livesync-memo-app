@@ -24,11 +24,12 @@ export function completeTime(context) {
     const { state } = context
     if (state.readOnly || !state.selection.main.empty || state.selection.ranges.length !== 1) return null
 
-    const match = context.matchBefore(/@[0-9]{0,4}/)
+    const match = context.matchBefore(/@[0-9０-９]{0,4}/)
     if (!match) return null
-    if (match.to < state.doc.length && /[a-z0-9_:]/i.test(state.sliceDoc(match.to, match.to + 1))) return null
+    if (match.to < state.doc.length && /[a-z0-9０-９_:]/i.test(state.sliceDoc(match.to, match.to + 1))) return null
 
-    const options = timeLabels(match.text.slice(1)).map(label => ({ label, apply: `${label} ` }))
+    const digits = match.text.slice(1).normalize('NFKC')
+    const options = timeLabels(digits).map(label => ({ label, apply: `${label} ` }))
     if (options.length === 0) return null
 
     return {

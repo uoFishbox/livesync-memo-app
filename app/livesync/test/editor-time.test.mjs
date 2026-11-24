@@ -26,8 +26,17 @@ test('time completion opens at @ and narrows as digits are typed', () => {
     assert.deepEqual(labels(partial.update(partial, 0, 5, context('@1334'))), ['13:34'])
 })
 
-test('applying either format replaces the trigger and moves the caret after the space', () => {
-    for (const [query, label] of [['@13', '13:15'], ['@1334', '13:34']]) {
+test('time completion narrows as full-width and half-width digits are mixed', () => {
+    let result = completeTime(context('@'))
+    for (const [query, halfWidth] of [['@１', '@1'], ['@１３', '@13'], ['@１３3', '@133'], ['@１３3４', '@1334']]) {
+        result = result.update(result, 0, query.length, context(query))
+        assert.deepEqual(labels(result), labels(completeTime(context(halfWidth))), query)
+    }
+    assert.deepEqual(labels(completeTime(context('@１３３４'))), ['13:34'])
+})
+
+test('applying a completion replaces the trigger and moves the caret after the space', () => {
+    for (const [query, label] of [['@13', '13:15'], ['@1334', '13:34'], ['@１３', '13:15'], ['@１3３４', '13:34']]) {
         const prefix = '- [ ] 開始 '
         const suffix = '予定\n別の行'
         const { state, pos } = context(prefix + query + suffix, prefix.length + query.length)
@@ -44,6 +53,8 @@ test('invalid times and unrelated text do not offer completions', () => {
         assert.equal(completeTime(context(doc)), null, doc)
     }
     assert.equal(completeTime(context('@1334', 3)), null)
+    assert.equal(completeTime(context('@13３４', 3)), null)
+    assert.equal(completeTime(context('@１３３４５')), null)
     assert.deepEqual(labels(completeTime(context('@0000'))), ['00:00'])
     assert.deepEqual(labels(completeTime(context('@2359'))), ['23:59'])
 })
