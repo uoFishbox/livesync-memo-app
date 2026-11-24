@@ -271,6 +271,10 @@ private fun VaultScreen(
             SnsComposerDialog(
                 composer = composer,
                 busy = model.busy,
+                taskDates = overview?.taskDates.orEmpty(),
+                onDateSelected = { date ->
+                    model.selectSnsComposerDate(date, overview?.dates?.get(date)?.firstOrNull()?.path)
+                },
                 onBodyChange = model::updateSnsComposer,
                 onDismiss = model::dismissSnsComposer,
                 onSubmit = model::submitSnsComposer,

@@ -35,7 +35,9 @@ internal data class SnsComposerState(
     val editing: SnsPost? = null,
     val replyingTo: SnsPost? = null,
     val finished: Boolean = false,
-)
+) {
+    val canSelectDate: Boolean get() = editing == null && replyingTo == null
+}
 
 internal class VaultViewModel(application: Application) : AndroidViewModel(application) {
     private val sync = VaultSync.get(application)
@@ -176,10 +178,22 @@ internal class VaultViewModel(application: Application) : AndroidViewModel(appli
     fun openSnsComposer(date: LocalDate, selectedPath: String?) {
         val connection = connection ?: return
         if (busy || snsComposer != null) return
-        val path = selectedPath?.takeIf { it.dailyNoteDate() == date && connection.includes(it) }
-            ?: connection.dailyNotePath(date)
-        snsComposer = SnsComposerState(date, path)
+        snsComposer = SnsComposerState(date, connection.snsDestinationPath(date, selectedPath))
     }
+
+    fun selectSnsComposerDate(date: LocalDate, selectedPath: String?) {
+        val connection = connection ?: return
+        val composer = snsComposer ?: return
+        if (busy || composer.finished || !composer.canSelectDate || date == composer.date) return
+        snsComposer = composer.copy(
+            date = date,
+            path = connection.snsDestinationPath(date, selectedPath),
+            error = null,
+        )
+    }
+
+    private fun VaultConnection.snsDestinationPath(date: LocalDate, selectedPath: String?): String =
+        selectedPath?.takeIf { it.dailyNoteDate() == date && includes(it) } ?: dailyNotePath(date)
 
     fun openSnsPostEditor(post: SnsPost) {
         val connection = connection ?: return

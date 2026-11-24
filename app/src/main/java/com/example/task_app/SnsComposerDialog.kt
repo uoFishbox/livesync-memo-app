@@ -46,6 +46,8 @@ import java.time.temporal.ChronoUnit
 internal fun SnsComposerDialog(
     composer: SnsComposerState,
     busy: Boolean,
+    taskDates: Set<LocalDate>,
+    onDateSelected: (LocalDate) -> Unit,
     onBodyChange: (String) -> Unit,
     onDismiss: () -> Unit,
     onSubmit: (EditorInput) -> Unit,
@@ -66,7 +68,8 @@ internal fun SnsComposerDialog(
     val scrim = BottomSheetDefaults.ScrimColor
     var exitStart by remember { mutableFloatStateOf(0f) }
     var exitDistance by remember { mutableIntStateOf(0) }
-    val document = remember(composer.path) { EditorDocument(composer.path, reset = 0) }
+    // Changing the destination keeps the same editor session, including its cursor and undo history.
+    val document = remember { EditorDocument(composer.path, reset = 0) }
     val editorInput = remember(document) { EditorInput() }
     val editorFocus = remember(document) { EditorFocus(atStartup = !composer.finished) }
     val canEdit = !busy && !dismissing && !composer.finished
@@ -114,11 +117,10 @@ internal fun SnsComposerDialog(
         }
 
         Column(
-            Modifier.fillMaxSize()
-                .padding(start = 20.dp, top = 8.dp, end = 20.dp),
+            Modifier.fillMaxSize().padding(top = 8.dp),
         ) {
             Row(
-                modifier = Modifier.fillMaxWidth(),
+                modifier = Modifier.fillMaxWidth().padding(horizontal = 20.dp),
                 horizontalArrangement = Arrangement.SpaceBetween,
                 verticalAlignment = Alignment.CenterVertically,
             ) {
@@ -136,7 +138,8 @@ internal fun SnsComposerDialog(
                 }
             }
 
-            val daysFromToday = ChronoUnit.DAYS.between(LocalDate.now(), composer.date)
+            val today = LocalDate.now()
+            val daysFromToday = ChronoUnit.DAYS.between(today, composer.date)
             val relativeDate = when {
                 daysFromToday == -2L -> stringResource(R.string.vault_sns_destination_day_before_yesterday)
                 daysFromToday == -1L -> stringResource(R.string.vault_sns_destination_yesterday)
@@ -169,11 +172,25 @@ internal fun SnsComposerDialog(
                         DatePill(label = relativeDate, isToday = daysFromToday == 0L)
                     }
                 },
-                modifier = Modifier.weight(1f).fillMaxWidth()
+                modifier = Modifier.weight(1f).fillMaxWidth().padding(horizontal = 20.dp)
                     .semantics { contentDescription = bodyLabel },
             )
 
-            composer.error?.let { VaultError(it, Modifier.padding(bottom = 12.dp)) }
+            composer.error?.let { VaultError(it, Modifier.padding(horizontal = 20.dp).padding(bottom = 12.dp)) }
+
+            if (composer.canSelectDate) {
+                VaultCalendar(
+                    taskDates = taskDates,
+                    selectedDate = composer.date,
+                    today = today,
+                    busy = !canEdit,
+                    keepEnabledIconColor = false,
+                    compact = true,
+                    active = true,
+                    calendarJumpRequest = 0,
+                    onSelect = onDateSelected,
+                )
+            }
         }
     }
 }
