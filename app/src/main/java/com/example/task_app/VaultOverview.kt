@@ -222,7 +222,6 @@ internal fun VaultOverview(
     fun showSns() {
         focusManager.clearFocus(force = true)
         keyboard?.hide()
-        calendarMode = VaultCalendarMode.Compact
         returnToSns = false
         snsMode = true
         applyTimelineSelection()
