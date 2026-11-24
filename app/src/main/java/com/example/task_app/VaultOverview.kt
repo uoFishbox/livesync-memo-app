@@ -291,21 +291,10 @@ internal fun VaultOverview(
                     modifier = toolbarGesture.fillMaxWidth().padding(top = 12.dp, bottom = 4.dp),
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
-                    Row(
-                        modifier = Modifier.weight(1f).padding(start = 12.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                    ) {
-                        IconButton(onClick = openTasks, modifier = Modifier.size(40.dp)) {
-                            Icon(
-                                painterResource(R.drawable.ic_vault_tasks),
-                                contentDescription = stringResource(R.string.vault_tasks),
-                                modifier = Modifier.size(24.dp),
-                            )
-                        }
-                        SyncSummary(
-                            directory, status, uploadStatus, readLastRemoteCheckAt, overview, Modifier.weight(1f),
-                        )
-                    }
+                    SyncSummary(
+                        directory, status, uploadStatus, readLastRemoteCheckAt, overview,
+                        Modifier.weight(1f).padding(start = 12.dp),
+                    )
                     TodayButton(
                         daysFromToday = selectedDate.toEpochDay() - today.toEpochDay(),
                         enabled = !busy && !openingTimeline,
