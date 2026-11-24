@@ -26,6 +26,8 @@
     <string name="vault_sns_post_body">本文</string>
     <string name="vault_sns_post_placeholder">投稿を書く…</string>
     <string name="vault_sns_post_destination">%1$sのデイリーノート</string>
+    <string name="vault_relative_days_ago">%1$d日前</string>
+    <string name="vault_relative_days_from_now">%1$d日後</string>
     <string name="vault_sns_publish">投稿</string>
     <string name="vault_sns_publishing">投稿中…</string>
     <string name="vault_sns_reply">返信</string>

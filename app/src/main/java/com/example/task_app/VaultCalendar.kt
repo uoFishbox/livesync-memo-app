@@ -108,13 +108,15 @@ internal fun VaultCalendar(
     keepEnabledIconColor: Boolean,
     compact: Boolean,
     active: Boolean,
+    todayJumpRequest: Int,
     onSelect: (LocalDate) -> Unit,
+    onGoToToday: () -> Unit,
 ) {
     val interactive = !busy && active
     if (compact) {
         val selectedIndex = (selectedDate.toEpochDay() - firstCalendarDay).toInt()
         val stripState = rememberLazyListState(initialFirstVisibleItemIndex = selectedIndex)
-        LaunchedEffect(selectedDate, active) {
+        LaunchedEffect(selectedDate, active, todayJumpRequest) {
             if (active) stripState.animateScrollToItem(selectedIndex) else stripState.scrollToItem(selectedIndex)
         }
         val visibleMonth by remember(stripState, selectedDate) {
@@ -162,19 +164,20 @@ internal fun VaultCalendar(
             }
         }
     } else {
-        val pagerState = rememberPagerState(
-            initialPage = calendarPageFor(selectedDate.year, selectedDate.monthValue),
-        ) { CalendarMonthCount }
-        LaunchedEffect(selectedDate, active) {
-            if (!active) pagerState.scrollToPage(calendarPageFor(selectedDate.year, selectedDate.monthValue))
+        val selectedMonthPage = calendarPageFor(selectedDate.year, selectedDate.monthValue)
+        val pagerState = rememberPagerState(initialPage = selectedMonthPage) { CalendarMonthCount }
+        val inactiveMonthPage = selectedMonthPage.takeUnless { active }
+        LaunchedEffect(inactiveMonthPage, todayJumpRequest) {
+            if (inactiveMonthPage != null || todayJumpRequest != 0) {
+                pagerState.scrollToPage(selectedMonthPage)
+            }
         }
         Column {
             CalendarMonthHeader(
                 pagerState = pagerState,
                 busy = !interactive,
                 keepEnabledIconColor = keepEnabledIconColor && active,
-                today = today,
-                onGoToToday = { onSelect(today) },
+                onGoToToday = onGoToToday,
             )
             HorizontalPager(
                 state = pagerState,
@@ -202,7 +205,6 @@ private fun CalendarMonthHeader(
     pagerState: PagerState,
     busy: Boolean,
     keepEnabledIconColor: Boolean,
-    today: LocalDate,
     onGoToToday: () -> Unit,
 ) {
     val coroutineScope = rememberCoroutineScope()
@@ -262,12 +264,7 @@ private fun CalendarMonthHeader(
                 )
             }
             IconButton(
-                onClick = {
-                    coroutineScope.launch {
-                        pagerState.animateScrollToPage(calendarPageFor(today.year, today.monthValue))
-                    }
-                    onGoToToday()
-                },
+                onClick = onGoToToday,
                 enabled = canNavigate,
                 colors = navigationIconColors,
             ) {

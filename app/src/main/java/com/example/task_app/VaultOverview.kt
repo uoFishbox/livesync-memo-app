@@ -11,7 +11,9 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
@@ -19,6 +21,7 @@ import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.recalculateWindowInsets
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
@@ -26,7 +29,9 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.FloatingActionButton
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -64,6 +69,7 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.tooling.preview.Preview
@@ -106,7 +112,7 @@ internal fun VaultOverview(
     onCreateItem: (LocalDate, Boolean) -> Unit,
     onSettings: () -> Unit,
     onCompleteTask: (String, NoteTaskList, Int) -> Unit,
-    today: LocalDate = LocalDate.now(),
+    currentDate: () -> LocalDate = LocalDate::now,
     requestedTask: TaskLocation? = null,
     onNoteRequestHandled: () -> Unit = {},
 ) {
@@ -119,7 +125,9 @@ internal fun VaultOverview(
     }
     val keepEnabledIconColor = busy && !busyIconColorDelayElapsed
 
+    val today = currentDate()
     var selectedDay by rememberSaveable { mutableStateOf(today.toEpochDay()) }
+    var todayJumpRequest by remember { mutableIntStateOf(0) }
     val selectedDate = LocalDate.ofEpochDay(selectedDay)
     val notes = overview?.dates?.get(selectedDate).orEmpty()
     var selectedPath by rememberSaveable { mutableStateOf<String?>(null) }
@@ -141,6 +149,22 @@ internal fun VaultOverview(
     fun leaveNote(action: () -> Unit) {
         onLeave(action) { afterDiscard = action }
     }
+
+    fun selectDate(date: LocalDate, recenterCalendar: Boolean = false) {
+        val day = date.toEpochDay()
+        val changesDayOrNote = date != selectedDate || (path != null && notes.none { it.path == path })
+        val navigate: () -> Unit = {
+            if (changesDayOrNote) {
+                selectedDay = day
+                selectedPath = null
+            }
+            if (recenterCalendar) todayJumpRequest++
+            if (snsMode) snsJumpDay = day
+        }
+        if (changesDayOrNote && !snsMode) leaveNote(navigate) else navigate()
+    }
+
+    fun goToToday() = selectDate(currentDate(), recenterCalendar = true)
 
     fun openNote(notePath: String) {
         notePath.dailyNoteDate()?.let { selectedDay = it.toEpochDay() }
@@ -222,65 +246,79 @@ internal fun VaultOverview(
         val toolbar: @Composable (Modifier) -> Unit = { toolbarGesture ->
             // Keep the bottom bar slim: 40dp touch targets instead of the default 48dp.
             CompositionLocalProvider(LocalMinimumInteractiveComponentSize provides 40.dp) {
+                val toolbarIconColors = IconButtonDefaults.iconButtonColors().let { colors ->
+                    if (keepEnabledIconColor) colors.copy(disabledContentColor = colors.contentColor) else colors
+                }
                 Row(
-                    modifier = toolbarGesture.fillMaxWidth()
-                        .padding(start = 12.dp, end = 4.dp, top = 12.dp, bottom = 4.dp),
+                    modifier = toolbarGesture.fillMaxWidth().padding(top = 12.dp, bottom = 4.dp),
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
-                    IconButton(onClick = openTasks, modifier = Modifier.size(40.dp)) {
-                        Icon(
-                            painterResource(R.drawable.ic_vault_tasks),
-                            contentDescription = stringResource(R.string.vault_tasks),
-                            modifier = Modifier.size(24.dp),
+                    Row(
+                        modifier = Modifier.weight(1f).padding(start = 12.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        IconButton(onClick = openTasks, modifier = Modifier.size(40.dp)) {
+                            Icon(
+                                painterResource(R.drawable.ic_vault_tasks),
+                                contentDescription = stringResource(R.string.vault_tasks),
+                                modifier = Modifier.size(24.dp),
+                            )
+                        }
+                        SyncSummary(
+                            directory, status, uploadStatus, readLastRemoteCheckAt, overview, Modifier.weight(1f),
                         )
                     }
-                    SyncSummary(
-                        directory, status, uploadStatus, readLastRemoteCheckAt, overview, Modifier.weight(1f),
-                    )
-                    val snsModeLabel = stringResource(R.string.vault_sns_mode)
-                    val switchColors = MaterialTheme.colorScheme
-                    Switch(
-                        checked = snsMode,
-                        onCheckedChange = { open ->
-                            if (open) {
-                                leaveNote(::showSns)
-                            } else {
-                                snsMode = false
-                            }
-                        },
+                    TodayButton(
+                        daysFromToday = selectedDay - today.toEpochDay(),
                         enabled = !busy && !openingTimeline,
-                        modifier = Modifier.semantics { contentDescription = snsModeLabel },
-                        colors = SwitchDefaults.colors(
-                            checkedThumbColor = switchColors.onSecondaryContainer,
-                            checkedTrackColor = switchColors.secondaryContainer,
-                            checkedIconColor = switchColors.secondaryContainer,
-                        ),
-                        thumbContent = {
-                            Icon(
-                                painter = painterResource(
-                                    if (snsMode) R.drawable.ic_vault_sns else R.drawable.ic_vault_note,
-                                ),
-                                contentDescription = null,
-                                modifier = Modifier.size(16.dp),
-                            )
-                        },
+                        keepEnabledColors = keepEnabledIconColor,
+                        onClick = ::goToToday,
                     )
-                    val settingsColors = IconButtonDefaults.iconButtonColors()
-                    IconButton(
-                        onClick = { leaveNote(onSettings) },
-                        enabled = !busy,
-                        modifier = Modifier.size(40.dp),
-                        colors = if (keepEnabledIconColor) {
-                            settingsColors.copy(disabledContentColor = settingsColors.contentColor)
-                        } else {
-                            settingsColors
-                        },
+                    Row(
+                        modifier = Modifier.weight(1f).padding(end = 4.dp),
+                        horizontalArrangement = Arrangement.End,
+                        verticalAlignment = Alignment.CenterVertically,
                     ) {
-                        Icon(
-                            painterResource(R.drawable.ic_vault_settings),
-                            contentDescription = stringResource(R.string.vault_sync_settings),
-                            modifier = Modifier.size(24.dp),
+                        val snsModeLabel = stringResource(R.string.vault_sns_mode)
+                        val switchColors = MaterialTheme.colorScheme
+                        Switch(
+                            checked = snsMode,
+                            onCheckedChange = { open ->
+                                if (open) {
+                                    leaveNote(::showSns)
+                                } else {
+                                    snsMode = false
+                                }
+                            },
+                            enabled = !busy && !openingTimeline,
+                            modifier = Modifier.semantics { contentDescription = snsModeLabel },
+                            colors = SwitchDefaults.colors(
+                                checkedThumbColor = switchColors.onSecondaryContainer,
+                                checkedTrackColor = switchColors.secondaryContainer,
+                                checkedIconColor = switchColors.secondaryContainer,
+                            ),
+                            thumbContent = {
+                                Icon(
+                                    painter = painterResource(
+                                        if (snsMode) R.drawable.ic_vault_sns else R.drawable.ic_vault_note,
+                                    ),
+                                    contentDescription = null,
+                                    modifier = Modifier.size(16.dp),
+                                )
+                            },
                         )
+                        IconButton(
+                            onClick = { leaveNote(onSettings) },
+                            enabled = !busy,
+                            modifier = Modifier.size(40.dp),
+                            colors = toolbarIconColors,
+                        ) {
+                            Icon(
+                                painterResource(R.drawable.ic_vault_settings),
+                                contentDescription = stringResource(R.string.vault_sync_settings),
+                                modifier = Modifier.size(24.dp),
+                            )
+                        }
                     }
                 }
             }
@@ -373,19 +411,9 @@ internal fun VaultOverview(
                     keepEnabledIconColor = keepEnabledIconColor && !openingTimeline,
                     compact = compact,
                     active = compact == (calendarMode == VaultCalendarMode.Compact),
-                    onSelect = { date ->
-                        val selectDay = {
-                            selectedDay = date.toEpochDay()
-                            selectedPath = null
-                        }
-                        val changesDayOrNote = date != selectedDate || (path != null && notes.none { it.path == path })
-                        if (snsMode) {
-                            if (changesDayOrNote) selectDay()
-                            snsJumpDay = date.toEpochDay()
-                        } else if (changesDayOrNote) {
-                            leaveNote(selectDay)
-                        }
-                    },
+                    todayJumpRequest = todayJumpRequest,
+                    onSelect = { date -> selectDate(date) },
+                    onGoToToday = ::goToToday,
                 )
             },
             timeline = {
@@ -457,6 +485,51 @@ private fun Modifier.openTasksOnSwipe(onOpen: () -> Unit): Modifier {
                 }
             }
         }
+    }
+}
+
+@Composable
+private fun TodayButton(
+    daysFromToday: Long,
+    enabled: Boolean,
+    keepEnabledColors: Boolean,
+    onClick: () -> Unit,
+) {
+    val isToday = daysFromToday == 0L
+    val relativeDate = when {
+        isToday -> stringResource(R.string.vault_calendar_today)
+        daysFromToday < 0 -> stringResource(R.string.vault_relative_days_ago, -daysFromToday)
+        else -> stringResource(R.string.vault_relative_days_from_now, daysFromToday)
+    }
+    val actionLabel = stringResource(R.string.vault_calendar_go_to_today)
+    val colors = ButtonDefaults.filledTonalButtonColors()
+
+    FilledTonalButton(
+        onClick = onClick,
+        enabled = enabled,
+        modifier = Modifier.width(96.dp).heightIn(min = 40.dp).semantics {
+            contentDescription = actionLabel
+            stateDescription = relativeDate
+        },
+        shape = CircleShape,
+        colors = if (keepEnabledColors) {
+            colors.copy(disabledContainerColor = colors.containerColor, disabledContentColor = colors.contentColor)
+        } else {
+            colors
+        },
+        contentPadding = PaddingValues(horizontal = 8.dp, vertical = 4.dp),
+    ) {
+        Icon(
+            painterResource(if (isToday) R.drawable.ic_vault_today_filled else R.drawable.ic_vault_today),
+            contentDescription = null,
+            modifier = Modifier.size(16.dp),
+        )
+        Spacer(Modifier.width(4.dp))
+        Text(
+            relativeDate,
+            modifier = Modifier.clearAndSetSemantics {},
+            style = MaterialTheme.typography.labelLarge,
+        )
     }
 }
 
@@ -821,7 +894,7 @@ private fun VaultOverviewPreviewContent(darkTheme: Boolean) {
             onCreateItem = { _, _ -> },
             onSettings = {},
             onCompleteTask = { _, _, _ -> },
-            today = LocalDate.of(2026, 11, 21),
+            currentDate = { LocalDate.of(2026, 11, 21) },
         )
     }
 }
