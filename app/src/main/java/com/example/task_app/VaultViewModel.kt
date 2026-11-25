@@ -370,7 +370,8 @@ internal class VaultViewModel(application: Application) : AndroidViewModel(appli
 
     fun completeTask(path: String, tasks: NoteTaskList, index: Int) =
         updateTask(path, R.string.vault_task_complete_error) { connection ->
-            repository.completeTask(connection, path, tasks, index)
+            val task = tasks.items.getOrNull(index) ?: return@updateTask false
+            repository.completeTask(connection, TaskLocation(path, index, task.sourceText), tasks.draftId, tasks.remoteRevision)
         }
 
     fun toggleSnsTask(task: SnsTaskEdit) =

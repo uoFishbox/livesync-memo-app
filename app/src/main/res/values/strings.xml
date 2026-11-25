@@ -148,20 +148,23 @@
     <string name="vault_reset">リセット</string>
     <string name="vault_connect">接続</string>
     <string name="vault_checking_connection">接続を確認中</string>
-    <string name="schedule_widget_title">予定一覧</string>
-    <string name="schedule_widget_description">今日以降の予定を日付順に表示します</string>
+    <string name="all_entries_widget_title">全エントリ</string>
+    <string name="all_entries_widget_description">予定と未完了タスクを同じタイムラインに表示します</string>
+    <string name="all_entries_widget_sync">今すぐ同期</string>
+    <string name="all_entries_widget_sync_elapsed" formatted="false">最終同期 %s前</string>
+    <string name="all_entries_widget_sync_unknown">最終同期なし</string>
+    <string name="all_entries_widget_sync_queued">バックグラウンド同期を予約しました</string>
+    <string name="all_entries_widget_sync_error">同期を予約できませんでした</string>
     <string name="schedule_widget_add">予定を追加</string>
     <string name="schedule_widget_empty_day">エントリなし</string>
-    <string name="schedule_widget_not_connected">LiveSync に接続してください</string>
-    <string name="schedule_widget_load_error">予定を読み込めませんでした</string>
-    <string name="schedule_widget_note_unavailable">予定のノートを開けませんでした</string>
+    <string name="all_entries_widget_not_connected">LiveSync に接続してください</string>
+    <string name="all_entries_widget_load_error">エントリを読み込めませんでした</string>
+    <string name="all_entries_widget_note_unavailable">エントリのノートを開けませんでした</string>
+    <string name="all_entries_widget_undated">日付なし</string>
     <string name="schedule_widget_time_range">%1$s〜%2$s</string>
     <string name="vault_schedule_entry_placeholder">例 12:00〜13:00 昼休み</string>
     <string name="vault_schedule_entry_invalid">時刻と予定名を入力してください（例 12:00 昼休み）。</string>
-    <string name="task_widget_title">タスク一覧</string>
-    <string name="task_widget_description">同期フォルダの未完了タスクを表示します</string>
-    <string name="task_widget_load_error">タスクを読み込めませんでした</string>
-    <string name="task_widget_note_unavailable">タスクのノートを開けませんでした</string>
+
     <string name="vault_tasks">タスク</string>
     <string name="vault_tasks_title">タスク</string>
     <string name="vault_tasks_count">未完了 %1$d 件</string>

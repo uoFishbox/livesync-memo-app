@@ -25,10 +25,21 @@
             android:minHeight="48dp"
             android:paddingStart="8dp"
             android:paddingEnd="4dp"
-            android:text="@string/schedule_widget_title"
+            android:text="@string/all_entries_widget_title"
             android:textColor="@color/schedule_widget_text"
             android:textSize="22sp"
             android:textStyle="bold" />
+
+        <ImageButton
+            android:id="@+id/schedule_widget_sync"
+            android:layout_width="48dp"
+            android:layout_height="48dp"
+            android:layout_marginEnd="8dp"
+            android:background="@drawable/schedule_widget_pill"
+            android:contentDescription="@string/all_entries_widget_sync"
+            android:scaleType="center"
+            android:src="@drawable/ic_widget_sync"
+            android:tint="@color/schedule_widget_on_accent" />
 
         <ImageView
             android:id="@+id/schedule_widget_add"
@@ -40,6 +51,30 @@
             android:src="@drawable/ic_vault_add"
             android:tint="@color/schedule_widget_on_accent" />
     </LinearLayout>
+
+    <FrameLayout
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:paddingStart="8dp"
+        android:paddingEnd="8dp"
+        android:paddingBottom="8dp">
+
+        <TextView
+            android:id="@+id/schedule_widget_sync_unknown"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:text="@string/all_entries_widget_sync_unknown"
+            android:textColor="@color/schedule_widget_text"
+            android:textSize="11sp" />
+
+        <Chronometer
+            android:id="@+id/schedule_widget_last_sync"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:textColor="@color/schedule_widget_text"
+            android:textSize="11sp"
+            android:visibility="gone" />
+    </FrameLayout>
 
     <ListView
         android:id="@+id/schedule_widget_list"

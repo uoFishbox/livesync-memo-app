@@ -50,8 +50,16 @@ data class DailyNoteBody(
     val remoteRevision: String? = null,
 )
 
+data class WidgetNoteEntries(
+    val path: String,
+    val taskTitles: String,
+    val eventBody: String?,
+    val draftId: String? = null,
+    val remoteRevision: String? = null,
+)
+
 @Entity(primaryKeys = ["scope"])
-data class SyncCursor(val scope: String, val value: String)
+data class SyncCursor(val scope: String, val value: String, val lastSyncedAt: Long? = null)
 
 @Dao
 interface NoteDao {
@@ -93,12 +101,15 @@ interface NoteDao {
     fun observeDailyNoteBodiesForDay(scope: String, prefix: String, name: String): Flow<List<DailyNoteBody>>
 
     @Query("""
-        SELECT path, COALESCE(draft, remoteBody, '') AS body, draftId, remoteRevision FROM Note
+        SELECT path, taskTitles, draftId, remoteRevision,
+            CASE WHEN hasEvents AND substr(path, -13) >= :firstDayName
+                THEN COALESCE(draft, remoteBody, '') END AS eventBody
+        FROM Note
         WHERE scope = :scope AND substr(path, 1, length(:prefix)) = :prefix
-            AND hasEvents AND substr(path, -13) >= :firstDayName
+            AND (taskTitles != '' OR (hasEvents AND substr(path, -13) >= :firstDayName))
         ORDER BY path
     """)
-    suspend fun upcomingEventNotes(scope: String, prefix: String, firstDayName: String): List<DailyNoteBody>
+    suspend fun widgetEntries(scope: String, prefix: String, firstDayName: String): List<WidgetNoteEntries>
 
     @Query("SELECT * FROM Note WHERE scope = :scope AND remoteDocumentId = :id")
     suspend fun findByDocumentId(scope: String, id: String): Note?
@@ -127,7 +138,16 @@ interface NoteDao {
     @Query("SELECT value FROM SyncCursor WHERE scope = :scope")
     suspend fun cursor(scope: String): String?
 
+    @Query("SELECT lastSyncedAt FROM SyncCursor WHERE scope = :scope")
+    suspend fun lastSyncedAt(scope: String): Long?
+
     @Upsert suspend fun saveCursor(cursor: SyncCursor)
+
+    @Query("""
+        UPDATE SyncCursor SET value = :value, lastSyncedAt = COALESCE(:lastSyncedAt, lastSyncedAt)
+        WHERE scope = :scope
+    """)
+    suspend fun advanceCursor(scope: String, value: String, lastSyncedAt: Long?)
 
     @Query("DELETE FROM SyncCursor WHERE scope = :scope")
     suspend fun clearCursor(scope: String)
@@ -208,7 +228,13 @@ internal val noteDatabaseMigration5To6 = object : Migration(5, 6) {
     }
 }
 
-@Database(entities = [Note::class, SyncCursor::class], version = 6, exportSchema = false)
+internal val noteDatabaseMigration6To7 = object : Migration(6, 7) {
+    override fun migrate(db: SupportSQLiteDatabase) {
+        db.execSQL("ALTER TABLE SyncCursor ADD COLUMN lastSyncedAt INTEGER")
+    }
+}
+
+@Database(entities = [Note::class, SyncCursor::class], version = 7, exportSchema = false)
 abstract class NoteDatabase : RoomDatabase() {
     abstract fun notes(): NoteDao
 }

@@ -34,28 +34,47 @@
         android:background="@drawable/schedule_widget_card"
         android:gravity="center_vertical"
         android:minHeight="48dp"
-        android:orientation="vertical"
-        android:paddingHorizontal="12dp"
-        android:paddingVertical="10dp">
+        android:orientation="horizontal">
 
-        <TextView
-            android:id="@+id/schedule_widget_row_title"
-            style="@style/ScheduleWidgetRowTitle"
-            android:textColor="@android:color/white" />
-
-        <TextView
-            android:id="@+id/schedule_widget_empty_title"
-            style="@style/ScheduleWidgetRowTitle"
-            android:textColor="@color/schedule_widget_text"
-            android:visibility="gone" />
-
-        <TextView
-            android:id="@+id/schedule_widget_row_time"
-            android:layout_width="match_parent"
+        <LinearLayout
+            android:id="@+id/schedule_widget_row_content"
+            android:layout_width="0dp"
             android:layout_height="wrap_content"
-            android:layout_marginTop="3dp"
-            android:importantForAccessibility="no"
-            android:textColor="@color/schedule_widget_event_time"
-            android:textSize="13sp" />
+            android:layout_weight="1"
+            android:gravity="center_vertical"
+            android:minHeight="48dp"
+            android:orientation="vertical"
+            android:paddingHorizontal="12dp"
+            android:paddingVertical="10dp">
+
+            <TextView
+                android:id="@+id/schedule_widget_row_title"
+                style="@style/ScheduleWidgetRowTitle"
+                android:textColor="@android:color/white" />
+
+            <TextView
+                android:id="@+id/schedule_widget_empty_title"
+                style="@style/ScheduleWidgetRowTitle"
+                android:textColor="@color/schedule_widget_text"
+                android:visibility="gone" />
+
+            <TextView
+                android:id="@+id/schedule_widget_row_details"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="3dp"
+                android:importantForAccessibility="no"
+                android:textColor="@color/schedule_widget_event_time"
+                android:textSize="13sp" />
+        </LinearLayout>
+
+        <ImageButton
+            android:id="@+id/schedule_widget_complete_task"
+            android:layout_width="48dp"
+            android:layout_height="48dp"
+            android:background="?android:attr/selectableItemBackgroundBorderless"
+            android:scaleType="center"
+            android:src="@drawable/ic_widget_checkbox"
+            android:visibility="gone" />
     </LinearLayout>
 </LinearLayout>

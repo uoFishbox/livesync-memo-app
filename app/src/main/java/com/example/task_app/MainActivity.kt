@@ -98,11 +98,7 @@ class MainActivity : ComponentActivity() {
                         requestedNoteLine = target.location
                     } else {
                         widgetNoteTarget = null
-                        val message = when (target.location) {
-                            is TaskLocation -> R.string.task_widget_note_unavailable
-                            is EventLocation -> R.string.schedule_widget_note_unavailable
-                        }
-                        Toast.makeText(this@MainActivity, message, Toast.LENGTH_SHORT).show()
+                        Toast.makeText(this@MainActivity, R.string.all_entries_widget_note_unavailable, Toast.LENGTH_SHORT).show()
                     }
                 }
                 val screenState = rememberSaveableStateHolder()

@@ -124,8 +124,8 @@ internal class NoteRepository(private val database: NoteDatabase, private val cl
             .map { notes -> notes.flatMap { it.toDayTimelineEntries(date) } }
             .flowOn(Dispatchers.Default)
 
-    suspend fun upcomingEventNotes(connection: VaultConnection, today: LocalDate) =
-        dao.upcomingEventNotes(connection.scope, connection.directoryPrefix, "$today.md")
+    suspend fun widgetEntries(connection: VaultConnection, today: LocalDate) =
+        dao.widgetEntries(connection.scope, connection.directoryPrefix, "$today.md")
 
     fun note(connection: VaultConnection, path: String) = dao.observeNote(connection.scope, path)
 
@@ -199,15 +199,14 @@ internal class NoteRepository(private val database: NoteDatabase, private val cl
 
     suspend fun completeTask(
         connection: VaultConnection,
-        path: String,
-        tasks: NoteTaskList,
-        index: Int,
-    ): Boolean = stageTaskChange(connection, path) { current ->
-        if (current.draftId != tasks.draftId || current.remoteRevision != tasks.remoteRevision) {
+        task: TaskLocation,
+        draftId: String?,
+        remoteRevision: String?,
+    ): Boolean = stageTaskChange(connection, task.path) { current ->
+        if (current.draftId != draftId || current.remoteRevision != remoteRevision) {
             return@stageTaskChange null
         }
-        val task = tasks.items.getOrNull(index) ?: return@stageTaskChange null
-        completeMarkdownTask(current.body, index, task.sourceText)
+        completeMarkdownTask(current.body, task.index, task.sourceText)
     }
 
     suspend fun toggleSnsTask(connection: VaultConnection, task: SnsTaskEdit): Boolean =
@@ -358,6 +357,8 @@ internal class NoteRepository(private val database: NoteDatabase, private val cl
         for (queued in pending) upload(connection, queued)
     }
 
+    suspend fun lastSyncedAt(connection: VaultConnection): Long? = dao.lastSyncedAt(connection.cursorScope)
+
     private suspend fun applyChanges(
         connection: VaultConnection,
         cursor: String,
@@ -365,7 +366,10 @@ internal class NoteRepository(private val database: NoteDatabase, private val cl
         status: (RemoteSyncStatus) -> Unit,
     ): Boolean = network.withLock {
         if (dao.cursor(connection.cursorScope) != cursor) return@withLock false
-        if (changes.entries.isEmpty() && changes.lastSeq == cursor) return@withLock true
+        if (changes.entries.isEmpty() && changes.lastSeq == cursor) {
+            if (changes.pending == 0L) dao.advanceCursor(connection.cursorScope, cursor, System.currentTimeMillis())
+            return@withLock true
+        }
 
         val updates = changes.entries.mapNotNull { change ->
             if (nonNoteIdPrefixes.any { change.id.startsWith(it) }) return@mapNotNull null
@@ -377,7 +381,8 @@ internal class NoteRepository(private val database: NoteDatabase, private val cl
         if (updates.isNotEmpty()) status(RemoteSyncStatus.Applying(0, updates.size))
         database.withTransaction {
             for ((id, note) in updates) applyChangedNote(connection, id, note)
-            dao.saveCursor(SyncCursor(connection.cursorScope, changes.lastSeq))
+            val lastSyncedAt = if (changes.pending == 0L) System.currentTimeMillis() else null
+            dao.advanceCursor(connection.cursorScope, changes.lastSeq, lastSyncedAt)
         }
         true
     }

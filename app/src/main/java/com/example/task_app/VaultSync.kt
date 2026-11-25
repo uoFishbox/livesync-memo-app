@@ -26,6 +26,7 @@ import kotlinx.coroutines.withContext
 
 private const val UPLOAD_WORK = "vault-upload"
 private const val REFRESH_WORK = "vault-refresh"
+private const val MANUAL_SYNC_WORK = "vault-manual-sync"
 
 private val connected = Constraints.Builder().setRequiredNetworkType(NetworkType.CONNECTED).build()
 
@@ -35,7 +36,7 @@ internal class VaultSync private constructor(context: Context) {
     private val database = Room.databaseBuilder(context, NoteDatabase::class.java, "vault-notes")
         .addMigrations(
             noteDatabaseMigration1To3, noteDatabaseMigration2To3, noteDatabaseMigration3To4,
-            noteDatabaseMigration4To5, noteDatabaseMigration5To6,
+            noteDatabaseMigration4To5, noteDatabaseMigration5To6, noteDatabaseMigration6To7,
         )
         .build()
     val repository = NoteRepository(database, client)
@@ -64,6 +65,7 @@ internal class VaultSync private constructor(context: Context) {
         uploadState.value = null
         work.cancelUniqueWork(REFRESH_WORK).await()
         work.cancelUniqueWork(UPLOAD_WORK).await()
+        work.cancelUniqueWork(MANUAL_SYNC_WORK).await()
     }
 
     suspend fun scheduleRefresh(): Unit = activeConnection.withLock {
@@ -73,6 +75,17 @@ internal class VaultSync private constructor(context: Context) {
             .setConstraints(connected)
             .build()
         work.enqueueUniquePeriodicWork(REFRESH_WORK, ExistingPeriodicWorkPolicy.KEEP, request).await()
+    }
+
+    suspend fun scheduleManualSync(): Boolean {
+        if (withContext(Dispatchers.IO) { settings.read() } == null) return false
+        val upload = OneTimeWorkRequestBuilder<VaultUploadWorker>().setConstraints(connected).build()
+        val refresh = OneTimeWorkRequestBuilder<VaultRefreshWorker>().setConstraints(connected).build()
+        work.beginUniqueWork(MANUAL_SYNC_WORK, ExistingWorkPolicy.KEEP, upload)
+            .then(refresh)
+            .enqueue()
+            .await()
+        return true
     }
 
     suspend fun refresh() = activeConnection.withLock {
@@ -95,6 +108,19 @@ internal class VaultSync private constructor(context: Context) {
             uploadState.value = scope to UploadSyncStatus.Failed(SyncFailure.from(error), error.isRetryableSync())
             throw error
         }
+    }
+
+    suspend fun completeWidgetTask(
+        scope: String,
+        task: TaskLocation,
+        draftId: String?,
+        remoteRevision: String?,
+    ): Boolean {
+        val connection = withContext(Dispatchers.IO) { settings.read() } ?: return false
+        if (connection.cursorScope != scope || !connection.includes(task.path)) return false
+        val saved = repository.completeTask(connection, task, draftId, remoteRevision)
+        if (saved) scheduleUpload()
+        return saved
     }
 
     suspend fun scheduleUpload() {

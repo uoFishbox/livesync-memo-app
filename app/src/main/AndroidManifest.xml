@@ -34,6 +34,12 @@
                 <category android:name="android.intent.category.LAUNCHER" />
             </intent-filter>
         </activity>
+        <activity
+            android:name=".AllEntriesWidgetClickActivity"
+            android:excludeFromRecents="true"
+            android:exported="false"
+            android:taskAffinity=""
+            android:theme="@android:style/Theme.NoDisplay" />
         <provider
             android:name=".GyazoPhotoProvider"
             android:authorities="${applicationId}.gyazo-photos"
@@ -44,26 +50,13 @@
                 android:resource="@xml/gyazo_photo_paths" />
         </provider>
         <receiver
-            android:name=".TaskListWidgetProvider"
+            android:name=".AllEntriesWidgetProvider"
             android:exported="false"
-            android:label="@string/task_widget_title">
+            android:label="@string/all_entries_widget_title">
             <intent-filter>
                 <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
-            </intent-filter>
-            <meta-data
-                android:name="android.appwidget.provider"
-                android:resource="@xml/task_list_widget_info" />
-        </receiver>
-        <service
-            android:name=".TaskListWidgetService"
-            android:exported="false"
-            android:permission="android.permission.BIND_REMOTEVIEWS" />
-        <receiver
-            android:name=".ScheduleWidgetProvider"
-            android:exported="false"
-            android:label="@string/schedule_widget_title">
-            <intent-filter>
-                <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
+                <action android:name="android.intent.action.BOOT_COMPLETED" />
+                <action android:name="android.intent.action.MY_PACKAGE_REPLACED" />
                 <action android:name="android.intent.action.TIME_SET" />
                 <action android:name="android.intent.action.TIMEZONE_CHANGED" />
             </intent-filter>
@@ -72,7 +65,7 @@
                 android:resource="@xml/schedule_widget_info" />
         </receiver>
         <service
-            android:name=".ScheduleWidgetService"
+            android:name=".AllEntriesWidgetService"
             android:exported="false"
             android:permission="android.permission.BIND_REMOTEVIEWS" />
         <receiver
