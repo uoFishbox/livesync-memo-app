@@ -156,7 +156,7 @@ internal fun VaultCalendar(
                             val date = LocalDate.ofEpochDay(epochDay)
                             CalendarDay(
                                 date = date,
-                                today = date == today,
+                                today = today,
                                 hasTasks = date in taskDates,
                                 hasEvents = date in eventDates,
                                 isSelected = date == selectedDate,
@@ -480,7 +480,7 @@ private fun CalendarMonth(
                             val date = month.atDay(day)
                             CalendarDay(
                                 date = date,
-                                today = date == today,
+                                today = today,
                                 hasTasks = date in taskDates,
                                 hasEvents = date in eventDates,
                                 isSelected = date == selectedDate,
@@ -498,7 +498,7 @@ private fun CalendarMonth(
 @Composable
 private fun CalendarDay(
     date: LocalDate,
-    today: Boolean,
+    today: LocalDate,
     hasTasks: Boolean,
     hasEvents: Boolean,
     isSelected: Boolean,
@@ -511,7 +511,8 @@ private fun CalendarDay(
     // Suppresses the ripple as well as the state layer it leaves behind, so a tap shows nothing but
     // the selected circle moving to the tapped day.
     val interactionSource = remember { MutableInteractionSource() }
-    val todayLabel = if (today) stringResource(R.string.vault_calendar_today) else null
+    val isToday = date == today
+    val todayLabel = if (isToday) stringResource(R.string.vault_calendar_today) else null
     val tasksLabel = if (hasTasks) stringResource(R.string.vault_calendar_has_tasks) else null
     val eventsLabel = if (hasEvents) stringResource(R.string.vault_calendar_has_events) else null
     val dateLabel = calendarDateLabel(date)
@@ -525,7 +526,7 @@ private fun CalendarDay(
     }
     val contentColor = when {
         isSelected -> colors.onPrimary
-        today -> colors.primary
+        isToday -> colors.primary
         else -> colors.onSurface
     }
     val markerColor = if (isSelected) colors.primary else contentColor
@@ -563,9 +564,13 @@ private fun CalendarDay(
         ) {
             Text(
                 text = date.dayOfMonth.toString(),
-                color = contentColor,
+                color = if (!isSelected && date.isBefore(today)) {
+                    contentColor.copy(alpha = contentColor.alpha * 0.6f)
+                } else {
+                    contentColor
+                },
                 style = MaterialTheme.typography.bodyLarge,
-                fontWeight = if (today) FontWeight.Bold else FontWeight.Normal,
+                fontWeight = if (isToday) FontWeight.Bold else FontWeight.Normal,
                 textAlign = TextAlign.Center,
             )
         }
