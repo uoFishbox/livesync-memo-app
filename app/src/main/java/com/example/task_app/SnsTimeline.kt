@@ -47,11 +47,13 @@ import java.time.LocalDate
 import java.time.ZoneId
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.cancel
-import kotlinx.coroutines.launch
-import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.conflate
+import kotlinx.coroutines.flow.flatMapLatest
 import kotlinx.coroutines.flow.flowOn
+import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.launch
 import okhttp3.HttpUrl
 import org.json.JSONArray
 import org.json.JSONObject
@@ -83,6 +85,7 @@ internal fun snsJumpIndex(dates: List<LocalDate>, target: LocalDate, hasMore: Bo
     }
 }
 
+@OptIn(ExperimentalCoroutinesApi::class)
 @Composable
 internal fun SnsTimeline(
     repository: NoteRepository,
@@ -113,10 +116,14 @@ internal fun SnsTimeline(
             var orderedDate: LocalDate? = null
             var orderedThreads = emptyList<SnsThread>()
             var priorityCount = 0
-            repository.observeDailyNoteBodies(connection)
+            snapshotFlow { currentSelectedDate to limit }
+                .flatMapLatest { (date, currentLimit) ->
+                    repository.observeSnsCandidates(connection, date, currentLimit)
+                        .map { notes -> Triple(notes, date, currentLimit) }
+                }
                 .conflate()
-                .combine(snapshotFlow { currentSelectedDate to limit }) { notes, (date, currentLimit) ->
-                    val notesChanged = notes !== parsedNotes
+                .map { (notes, date, currentLimit) ->
+                    val notesChanged = notes != parsedNotes
                     if (notesChanged) {
                         threads = snsThreads(cache.posts(notes))
                         parsedNotes = notes

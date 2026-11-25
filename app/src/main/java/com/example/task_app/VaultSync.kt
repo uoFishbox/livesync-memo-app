@@ -37,6 +37,7 @@ internal class VaultSync private constructor(context: Context) {
         .addMigrations(
             noteDatabaseMigration1To3, noteDatabaseMigration2To3, noteDatabaseMigration3To4,
             noteDatabaseMigration4To5, noteDatabaseMigration5To6, noteDatabaseMigration6To7,
+            noteDatabaseMigration7To8,
         )
         .build()
     val repository = NoteRepository(database, client)

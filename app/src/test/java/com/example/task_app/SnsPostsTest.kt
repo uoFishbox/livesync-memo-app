@@ -200,6 +200,16 @@ class SnsPostsTest {
         assertEquals(listOf("topic", "another post"), threads.map { it.post.markdown.trim() })
         assertEquals(listOf(latestReplyAt, anotherPostAt), threads.map { it.latestActivityAt })
         assertEquals(parentTime, threads.first().post.publishedAt)
+        assertEquals(parentTime.toEpochSecond(), note.latestSnsActivity())
+        assertEquals(latestReplyAt.toEpochSecond(), note.copy(body = updated).latestSnsActivity())
+    }
+
+    @Test
+    fun excludesNonPostsFromTheActivityIndex() {
+        val body = "~~~\n```$POST_INFO\n例\n```\n~~~\n\n" +
+            "~~~$POST_INFO\nreplied: [[2026-11-23]]\nto: $POST_TIMESTAMP\n~~~\n\n" +
+            "```$POST_INFO\n閉じていない投稿"
+        assertNull(DailyNoteBody("2026-11-23.md", body).latestSnsActivity())
     }
 
     @Test
@@ -506,6 +516,22 @@ class SnsPostsTest {
         assertEquals(listOf("latest", "first", "older"), expanded.map { it.markdown.trim() })
         assertSame(posts.single(), expanded.first())
         assertSame(latest, cache.render(expanded.first()))
+    }
+
+    @Test
+    fun reusesUnchangedPostsBeyondTheFirstPage() {
+        val notes = List(40) { index ->
+            val date = LocalDate.of(2026, 11, 23).minusDays(index.toLong())
+            DailyNoteBody("$date.md", "~~~$POST_INFO\n投稿 $index\n~~~")
+        }
+        val cache = SnsPostCache()
+        val original = cache.posts(notes)
+        val updated = cache.posts(notes.dropLast(1) + notes.last().copy(body = "見出し\n\n" + notes.last().body))
+
+        for ((before, after) in original.dropLast(1).zip(updated.dropLast(1))) {
+            assertSame(before, after)
+        }
+        assertNotSame(original.last(), updated.last())
     }
 
     @Test

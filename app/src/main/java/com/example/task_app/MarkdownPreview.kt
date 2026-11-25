@@ -353,7 +353,6 @@ private fun SnsPost.taskLink(marker: TaskListItemMarker): SnsTaskLink? {
     return SnsTaskLink(url, marker.isChecked, label, edit)
 }
 
-private const val CACHED_SNS_NOTES = 32
 private const val CACHED_POSTS_PER_NOTE = 128
 
 // The timeline uses one cache from its background collector.
@@ -365,18 +364,19 @@ internal class SnsPostCache {
     private var entries: Map<String, Entry> = emptyMap()
 
     fun posts(notes: List<DailyNoteBody>): List<SnsPost> {
-        // Retain the newest notes visited by this window. Scrolling farther back
-        // won't evict them on every pass through the feed.
         val retained = mutableMapOf<String, Entry>()
         val posts = dailyNotePosts(notes) { note ->
-            val entry = entries[note.path]?.takeIf { it.note == note }
-            if (retained.size < CACHED_SNS_NOTES && (entry != null || note.body.fitsVaultLimit())) {
-                val cached = entry ?: Entry(note, postsIn(note))
-                retained[note.path] = cached
-                cached.posts
-            } else {
-                entry?.posts ?: postsIn(note)
+            val cached = entries[note.path]
+            val entry = when {
+                cached?.note == note -> cached
+                cached?.note?.body == note.body -> {
+                    val source = SnsNoteSource(note)
+                    Entry(note, cached.posts.map { it.copy(source = source) })
+                }
+                else -> Entry(note, postsIn(note))
             }
+            retained[note.path] = entry
+            entry.posts
         }
         entries = retained
         return posts
@@ -508,6 +508,10 @@ internal fun FencedCodeBlock.snsPostTime(): SnsPostTime? {
 
 private fun parseSnsDocument(body: String): Node? =
     if ("```" in body || "~~~" in body) markdownParser.parse(body) else null
+
+// A note's most recent post is also the latest activity across its threads, including orphan replies.
+internal fun DailyNoteBody.latestSnsActivity(): Long? =
+    postsIn(this).maxOfOrNull { it.publishedAt.toEpochSecond() }
 
 private fun postsIn(note: DailyNoteBody): List<SnsPost> {
     val document = parseSnsDocument(note.body) ?: return emptyList()

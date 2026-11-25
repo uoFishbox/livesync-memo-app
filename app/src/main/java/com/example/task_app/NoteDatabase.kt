@@ -13,7 +13,13 @@ import androidx.room.migration.Migration
 import androidx.sqlite.db.SupportSQLiteDatabase
 import kotlinx.coroutines.flow.Flow
 
-@Entity(primaryKeys = ["scope", "path"], indices = [Index(value = ["scope", "remoteDocumentId"], unique = true)])
+@Entity(
+    primaryKeys = ["scope", "path"],
+    indices = [
+        Index(value = ["scope", "remoteDocumentId"], unique = true),
+        Index(value = ["scope", "snsLatestActivity"]),
+    ],
+)
 data class Note(
     val scope: String,
     val path: String,
@@ -28,6 +34,7 @@ data class Note(
     val remoteDocumentId: String? = null,
     @androidx.room.ColumnInfo(defaultValue = "''") val taskTitles: String = "",
     @androidx.room.ColumnInfo(defaultValue = "0") val hasEvents: Boolean = false,
+    val snsLatestActivity: Long? = null,
 ) {
     val body: String get() = draft ?: remoteBody.orEmpty()
 }
@@ -83,14 +90,26 @@ interface NoteDao {
     @Query("SELECT * FROM Note WHERE scope = :scope AND path = :path")
     fun observeNote(scope: String, path: String): Flow<Note?>
 
+    // Each indexed note has at least one thread, and its latest activity bounds every thread in it.
+    // Include the next note, all ties at the cutoff second, and the selected day's priority candidates.
     @Query("""
+        WITH cutoff AS (
+            SELECT snsLatestActivity FROM Note
+            WHERE scope = :scope AND substr(path, 1, length(:prefix)) = :prefix
+                AND snsLatestActivity IS NOT NULL
+            ORDER BY snsLatestActivity DESC
+            LIMIT 1 OFFSET :limit
+        )
         SELECT path, COALESCE(draft, remoteBody, '') AS body, draftId, remoteRevision FROM Note
         WHERE scope = :scope AND substr(path, 1, length(:prefix)) = :prefix
-            AND substr(path, -13) GLOB '[0-9][0-9][0-9][0-9]-[0-9][0-9]-[0-9][0-9].md'
-            AND (length(path) = 13 OR substr(path, -14, 1) = '/')
+            AND snsLatestActivity IS NOT NULL
+            AND (
+                snsLatestActivity >= COALESCE((SELECT snsLatestActivity FROM cutoff), -9223372036854775808)
+                OR path = :selectedName OR substr(path, -14) = '/' || :selectedName
+            )
         ORDER BY substr(path, -13) DESC, path
     """)
-    fun observeDailyNoteBodies(scope: String, prefix: String): Flow<List<DailyNoteBody>>
+    fun observeSnsCandidates(scope: String, prefix: String, selectedName: String, limit: Int): Flow<List<DailyNoteBody>>
 
     @Query("""
         SELECT path, COALESCE(draft, remoteBody, '') AS body, draftId, remoteRevision FROM Note
@@ -209,9 +228,11 @@ internal val noteDatabaseMigration4To5 = object : Migration(4, 5) {
 
 private fun Note.withContentIndex(): Note {
     val body = body
+    val isDailyNote = path.dailyNoteDate() != null
     return copy(
         taskTitles = extractTaskTitles(body),
-        hasEvents = path.dailyNoteDate() != null && hasTimelineEvents(body),
+        hasEvents = isDailyNote && hasTimelineEvents(body),
+        snsLatestActivity = if (isDailyNote) DailyNoteBody(path, body).latestSnsActivity() else null,
     )
 }
 
@@ -234,7 +255,27 @@ internal val noteDatabaseMigration6To7 = object : Migration(6, 7) {
     }
 }
 
-@Database(entities = [Note::class, SyncCursor::class], version = 7, exportSchema = false)
+internal val noteDatabaseMigration7To8 = object : Migration(7, 8) {
+    override fun migrate(db: SupportSQLiteDatabase) {
+        db.execSQL("ALTER TABLE Note ADD COLUMN snsLatestActivity INTEGER")
+        db.query("""
+            SELECT rowid, path, COALESCE(draft, remoteBody, '') FROM Note
+            WHERE substr(path, -13) GLOB '[0-9][0-9][0-9][0-9]-[0-9][0-9]-[0-9][0-9].md'
+                AND (length(path) = 13 OR substr(path, -14, 1) = '/')
+            ORDER BY rowid
+        """.trimIndent()).use { rows ->
+            while (rows.moveToNext()) {
+                val path = rows.getString(1)
+                if (path.dailyNoteDate() == null) continue
+                val latest = DailyNoteBody(path, rows.getString(2)).latestSnsActivity() ?: continue
+                db.execSQL("UPDATE Note SET snsLatestActivity = ? WHERE rowid = ?", arrayOf(latest, rows.getLong(0)))
+            }
+        }
+        db.execSQL("CREATE INDEX index_Note_scope_snsLatestActivity ON Note (scope, snsLatestActivity)")
+    }
+}
+
+@Database(entities = [Note::class, SyncCursor::class], version = 8, exportSchema = false)
 abstract class NoteDatabase : RoomDatabase() {
     abstract fun notes(): NoteDao
 }
