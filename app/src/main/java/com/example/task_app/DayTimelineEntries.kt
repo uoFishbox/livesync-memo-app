@@ -52,10 +52,22 @@ internal fun hasTimelineEvents(body: String, includeSnsPosts: Boolean = true): B
 private val eventListMarker = Regex("""^[-+*][ \t]+""")
 
 internal fun DailyNoteBody.toTimelineEvents(): List<DayTimelineEntry> {
-    val sourceLines = body.lines()
-    return timedEventLines(body, includeSnsPosts = true).entries.sortedBy { it.key }.map { (index, item) ->
+    val events = timedEventLines(body, includeSnsPosts = true)
+    if (events.isEmpty()) return emptyList()
+
+    val lineBreaks = charArrayOf('\r', '\n')
+    var lineIndex = 0
+    var lineStart = 0
+    var lineEnd = body.indexOfAny(lineBreaks)
+    return events.entries.sortedBy { it.key }.map { (index, item) ->
+        while (lineIndex < index) {
+            lineStart = lineStartAfter(body, lineEnd)
+            lineEnd = body.indexOfAny(lineBreaks, lineStart)
+            lineIndex++
+        }
+        val text = body.substring(lineStart, if (lineEnd < 0) body.length else lineEnd)
         DayTimelineEntry(
-            location = EventLocation(path, MarkdownSourceLine(index + 1, sourceLines[index])),
+            location = EventLocation(path, MarkdownSourceLine(index + 1, text)),
             title = item.title,
             start = item.start,
             end = item.end,

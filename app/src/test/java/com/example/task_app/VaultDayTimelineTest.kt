@@ -115,6 +115,23 @@ class VaultDayTimelineTest {
     }
 
     @Test
+    fun keepsOriginalLinesForQuotedPostsAndMixedLineEndings() {
+        val body = "07:00 朝食\r\n\r> ~~~wr 2026-11-25T07:30:00+09:00\n" +
+            "> - 08:45 電車出発  \r\n> ~~~\r12:00 昼食"
+        val events = DailyNoteBody(path, body).toTimelineEvents()
+
+        assertEquals(listOf("朝食", "電車出発", "昼食"), events.map { it.title })
+        assertEquals(
+            listOf(
+                MarkdownSourceLine(1, "07:00 朝食"),
+                MarkdownSourceLine(4, "> - 08:45 電車出発  "),
+                MarkdownSourceLine(6, "12:00 昼食"),
+            ),
+            events.map { it.location.findLine(body) },
+        )
+    }
+
+    @Test
     fun ignoresLiteralBlocksAndInvalidEvents() {
         val body = listOf(
             "09:00-08:00 reversed", "09:00-09:00 zero", "09:00-25:00 invalid",

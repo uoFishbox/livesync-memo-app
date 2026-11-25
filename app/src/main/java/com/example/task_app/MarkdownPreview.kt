@@ -85,7 +85,15 @@ private val postsHeading = Regex(""" {0,3}##[ \t]+Posts(?:[ \t]+#+)?[ \t]*""")
 
 internal fun appendSnsPost(body: String, markdown: String, publishedAt: OffsetDateTime): String? {
     require(markdown.isNotBlank())
-    val document = markdownParser.parse(body)
+    return appendSnsPost(body, markdown, publishedAt, markdownParser.parse(body))
+}
+
+private fun appendSnsPost(
+    body: String,
+    markdown: String,
+    publishedAt: OffsetDateTime,
+    document: Node,
+): String? {
     val section = generateSequence(document.firstChild) { it.next }
         .filterIsInstance<Heading>()
         .firstOrNull { heading ->
@@ -171,10 +179,11 @@ internal data class SnsPost(
     fun appendReply(body: String, markdown: String, publishedAt: OffsetDateTime): String? {
         require(markdown.isNotBlank())
         if (reply != null) return null
-        val currentPosts = postsIn(source.note.copy(body = body))
+        val document = parseSnsDocument(body) ?: return null
+        val currentPosts = postsIn(source.note.copy(body = body), document)
         if (currentPosts.count { it.reply == null && it.timestamp == timestamp } != 1) return null
         val metadata = SnsReply(publishedAt.toLocalDate(), timestamp)
-        return appendSnsPost(body, metadata.header + markdown, publishedAt)
+        return appendSnsPost(body, metadata.header + markdown, publishedAt, document)
     }
 
     fun applyDeletion(body: String): String? {
@@ -222,9 +231,6 @@ internal data class SnsPost(
         }
     }
 }
-
-private fun lineStartAfter(body: String, lineEnd: Int): Int =
-    lineEnd + if (body[lineEnd] == '\r' && body.getOrNull(lineEnd + 1) == '\n') 2 else 1
 
 internal data class SnsTaskEdit(
     val path: String,
@@ -500,9 +506,17 @@ internal fun FencedCodeBlock.snsPostTime(): SnsPostTime? {
     }
 }
 
-private fun postsIn(note: DailyNoteBody): List<SnsPost> = buildList {
+private fun parseSnsDocument(body: String): Node? =
+    if ("```" in body || "~~~" in body) markdownParser.parse(body) else null
+
+private fun postsIn(note: DailyNoteBody): List<SnsPost> {
+    val document = parseSnsDocument(note.body) ?: return emptyList()
+    return postsIn(note, document)
+}
+
+private fun postsIn(note: DailyNoteBody, document: Node): List<SnsPost> = buildList {
     val source = SnsNoteSource(note)
-    markdownParser.parse(note.body).accept(object : AbstractVisitor() {
+    document.accept(object : AbstractVisitor() {
         override fun visit(block: FencedCodeBlock) {
             val (timestamp, publishedAt) = block.snsPostTime() ?: return
             val reply = replyHeader.find(block.literal)?.let(::parseSnsReply)

@@ -62,6 +62,9 @@ internal class TaskLocation(
 
 internal data class MarkdownSourceLine(val number: Int, val text: String)
 
+internal fun lineStartAfter(body: String, lineEnd: Int): Int =
+    lineEnd + if (body[lineEnd] == '\r' && body.getOrNull(lineEnd + 1) == '\n') 2 else 1
+
 private val uncheckedItem = Regex("""-[ \t]+\[ \][ \t]+(.+)""")
 
 internal fun extractTaskTitles(body: String): String {

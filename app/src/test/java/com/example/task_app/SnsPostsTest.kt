@@ -289,6 +289,21 @@ class SnsPostsTest {
     }
 
     @Test
+    fun insertsAReplyInTheCurrentPostsSectionBeforeTheNextHeading() {
+        val parentBlock = "~~~$POST_INFO\n元の投稿\n~~~"
+        val note = DailyNoteBody("2026-11-23.md", parentBlock)
+        val parent = dailyNotePosts(listOf(note)).single()
+        val current = "## Posts\n\n$parentBlock\n\n## 日記\n\n同期で追加された本文\n"
+
+        val updated = checkNotNull(parent.appendReply(current, "返信", postTime.plusMinutes(1)))
+
+        val thread = snsThreads(dailyNotePosts(listOf(note.copy(body = updated)))).single()
+        assertEquals("返信\n", thread.replies.single().markdown)
+        assertTrue(thread.replies.single().openingIndex < updated.indexOf("## 日記"))
+        assertTrue(updated.endsWith("## 日記\n\n同期で追加された本文\n"))
+    }
+
+    @Test
     fun rejectsRepliesWhenTheParentIsMissingOrAmbiguousInTheCurrentNote() {
         val block = "~~~$POST_INFO\ntopic\n~~~\n"
         val note = DailyNoteBody("2026-11-23.md", block)
@@ -423,6 +438,17 @@ class SnsPostsTest {
         for (post in posts.filter { it.markdown != "- 12:00 昼休み\n" }) {
             assertFalse(cache.render(post).html.contains("class=\"post-due\""))
         }
+    }
+
+    @Test
+    fun findsPostsWithAnEscapedFenceInfoStringAmongNotesWithoutFences() {
+        val plain = DailyNoteBody("2026-11-22.md", "# 日記\n\n本文に `$POST_INFO` を含むだけ")
+        val quoted = DailyNoteBody("2026-11-23.md", "> ~~~w&#114; $POST_TIMESTAMP\n> 投稿\n> ~~~")
+
+        val post = dailyNotePosts(listOf(plain, quoted)).single()
+
+        assertEquals(quoted.path, post.source.note.path)
+        assertEquals("投稿\n", post.markdown)
     }
 
     @Test
