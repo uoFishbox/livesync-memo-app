@@ -1,0 +1,9 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <color name="schedule_widget_background">#222222</color>
+    <color name="schedule_widget_card">#444444</color>
+    <color name="schedule_widget_empty_card">#303030</color>
+    <color name="schedule_widget_text">#F5F5F5</color>
+    <color name="schedule_widget_accent">#E0E0E0</color>
+    <color name="schedule_widget_on_accent">#1F1F1F</color>
+</resources>

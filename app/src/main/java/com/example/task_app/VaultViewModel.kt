@@ -35,6 +35,7 @@ internal data class SnsComposerState(
     val editing: SnsPost? = null,
     val replyingTo: SnsPost? = null,
     val finished: Boolean = false,
+    val addingSchedule: Boolean = false,
 ) {
     val canSelectDate: Boolean get() = editing == null && replyingTo == null
 }
@@ -175,10 +176,15 @@ internal class VaultViewModel(application: Application) : AndroidViewModel(appli
         }
     }
 
-    fun openSnsComposer(date: LocalDate, selectedPath: String?) {
+    fun openSnsComposer(date: LocalDate, selectedPath: String?) =
+        openSnsComposer(date, selectedPath, addingSchedule = false)
+
+    fun openSnsComposer(date: LocalDate, selectedPath: String?, addingSchedule: Boolean) {
         val connection = connection ?: return
         if (busy || snsComposer != null) return
-        snsComposer = SnsComposerState(date, connection.snsDestinationPath(date, selectedPath))
+        snsComposer = SnsComposerState(
+            date, connection.snsDestinationPath(date, selectedPath), addingSchedule = addingSchedule,
+        )
     }
 
     fun selectSnsComposerDate(date: LocalDate, selectedPath: String?) {
@@ -249,6 +255,10 @@ internal class VaultViewModel(application: Application) : AndroidViewModel(appli
                 val draft = composer.copy(body = body, error = null)
                 snsComposer = draft
                 if (body.isBlank()) return@perform
+                if (draft.addingSchedule && !hasTimelineEvents(body, includeSnsPosts = false)) {
+                    snsComposer = draft.copy(error = application.getString(R.string.vault_schedule_entry_invalid))
+                    return@perform
+                }
                 val result = localSave.withLock {
                     val post = draft.editing
                     val parent = draft.replyingTo

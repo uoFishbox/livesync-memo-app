@@ -97,7 +97,7 @@ internal fun VaultOverview(
     onCompleteTask: (String, NoteTaskList, Int) -> Unit,
     dayTimelineEntries: @Composable (LocalDate) -> List<DayTimelineEntry>?,
     currentDate: () -> LocalDate = LocalDate::now,
-    requestedTask: TaskLocation? = null,
+    requestedNoteLine: NoteLineLocation? = null,
     onNoteRequestHandled: () -> Unit = {},
 ) {
     var busyIconColorDelayElapsed by remember(busy) { mutableStateOf(false) }
@@ -162,7 +162,7 @@ internal fun VaultOverview(
         busy = busy,
         editedPath = editedPath,
         onCompleteTask = onCompleteTask,
-        requestedTask = requestedTask,
+        requestedNoteLine = requestedNoteLine,
         onNoteRequestHandled = onNoteRequestHandled,
         onOpenTask = { task, onOpened -> navigation.openNoteLine(task, onLeave, onOpened) },
     ) { modifier, openDrawer ->

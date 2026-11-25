@@ -25,26 +25,25 @@ import androidx.compose.runtime.structuralEqualityPolicy
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.repeatOnLifecycle
 import com.example.task_app.ui.theme.TaskappTheme
+import java.time.LocalDate
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.flow.first
 
 class MainActivity : ComponentActivity() {
     private val model: VaultViewModel by viewModels()
     private var widgetNoteTarget by mutableStateOf<WidgetNoteTarget?>(null)
+    private var addScheduleRequested by mutableStateOf(false)
 
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
         setIntent(intent)
         widgetNoteTarget = intent.widgetNoteTarget()
+        addScheduleRequested = intent.action == ACTION_ADD_WIDGET_EVENT
     }
 
     override fun onSaveInstanceState(outState: Bundle) {
-        widgetNoteTarget?.let { target ->
-            outState.putString(EXTRA_WIDGET_NOTE_SCOPE, target.scope)
-            outState.putString(EXTRA_WIDGET_NOTE_PATH, target.task.path)
-            outState.putInt(EXTRA_WIDGET_TASK_INDEX, target.task.index)
-            outState.putString(EXTRA_WIDGET_TASK_SOURCE, target.task.sourceText)
-        }
+        widgetNoteTarget?.let { outState.putAll(it.toBundle()) }
+        outState.putBoolean(STATE_ADD_WIDGET_EVENT, addScheduleRequested)
         super.onSaveInstanceState(outState)
     }
 
@@ -65,6 +64,8 @@ class MainActivity : ComponentActivity() {
         var loggedReachable = false
         var loggedSynced = false
         widgetNoteTarget = if (savedInstanceState == null) intent.widgetNoteTarget() else savedInstanceState.widgetNoteTarget()
+        addScheduleRequested = savedInstanceState?.getBoolean(STATE_ADD_WIDGET_EVENT)
+            ?: (intent.action == ACTION_ADD_WIDGET_EVENT)
         val editorFocus = EditorFocus(atStartup = false)
         enableEdgeToEdge()
         setContent {
@@ -72,25 +73,36 @@ class MainActivity : ComponentActivity() {
                 val connection = model.connection
                 val target = widgetNoteTarget
                 val loading = model.loading
-                var requestedTask by remember(target, connection) { mutableStateOf<TaskLocation?>(null) }
+                var requestedNoteLine by remember(target, connection) { mutableStateOf<NoteLineLocation?>(null) }
+                val busy = model.busy
+                LaunchedEffect(addScheduleRequested, connection, loading, busy) {
+                    if (!addScheduleRequested || connection == null || loading || busy) return@LaunchedEffect
+                    if (model.endpointSettings) model.showSettings(false)
+                    model.openSnsComposer(LocalDate.now(), selectedPath = null, addingSchedule = true)
+                    addScheduleRequested = false
+                }
                 LaunchedEffect(target, connection, loading) {
                     if (target == null || loading) return@LaunchedEffect
                     val exists = try {
                         connection != null && target.scope == connection.cursorScope &&
-                            connection.includes(target.task.path) &&
-                            model.repository.note(connection, target.task.path).first() != null
+                            connection.includes(target.location.path) &&
+                            model.repository.note(connection, target.location.path).first() != null
                     } catch (error: CancellationException) {
                         throw error
                     } catch (error: Exception) {
-                        Log.w("TaskListWidget", "Could not open note", error)
+                        Log.w("VaultWidget", "Could not open note", error)
                         false
                     }
                     if (exists) {
                         if (model.endpointSettings) model.showSettings(false)
-                        requestedTask = target.task
+                        requestedNoteLine = target.location
                     } else {
                         widgetNoteTarget = null
-                        Toast.makeText(this@MainActivity, R.string.task_widget_note_unavailable, Toast.LENGTH_SHORT).show()
+                        val message = when (target.location) {
+                            is TaskLocation -> R.string.task_widget_note_unavailable
+                            is EventLocation -> R.string.schedule_widget_note_unavailable
+                        }
+                        Toast.makeText(this@MainActivity, message, Toast.LENGTH_SHORT).show()
                     }
                 }
                 val screenState = rememberSaveableStateHolder()
@@ -100,7 +112,7 @@ class MainActivity : ComponentActivity() {
                     else -> key(connection.scope, connection.directory) {
                         VaultScreen(
                             model, connection, lifecycle, screenState, editorFocus,
-                            requestedTask = requestedTask,
+                            requestedNoteLine = requestedNoteLine,
                             onNoteRequestHandled = { if (widgetNoteTarget == target) widgetNoteTarget = null },
                             onExit = ::finish,
                         ) { status ->
@@ -126,14 +138,7 @@ class MainActivity : ComponentActivity() {
 private fun Intent.widgetNoteTarget(): WidgetNoteTarget? =
     if (action == ACTION_OPEN_WIDGET_NOTE) extras?.widgetNoteTarget() else null
 
-private fun Bundle.widgetNoteTarget(): WidgetNoteTarget? {
-    val scope = getString(EXTRA_WIDGET_NOTE_SCOPE) ?: return null
-    val path = getString(EXTRA_WIDGET_NOTE_PATH)?.takeIf { it.isNotBlank() } ?: return null
-    val index = getInt(EXTRA_WIDGET_TASK_INDEX, -1)
-    if (index < 0) return null
-    val source = getString(EXTRA_WIDGET_TASK_SOURCE) ?: return null
-    return WidgetNoteTarget(scope, TaskLocation(path, index, source))
-}
+private const val STATE_ADD_WIDGET_EVENT = "addWidgetEvent"
 
 private data class EditorNote(val note: Note? = null, val loading: Boolean = true)
 
@@ -144,7 +149,7 @@ private fun VaultScreen(
     lifecycle: Lifecycle,
     screenState: SaveableStateHolder,
     editorFocus: EditorFocus,
-    requestedTask: TaskLocation?,
+    requestedNoteLine: NoteLineLocation?,
     onNoteRequestHandled: () -> Unit,
     onExit: () -> Unit,
     onStatus: (RemoteSyncStatus) -> Unit,
@@ -274,7 +279,7 @@ private fun VaultScreen(
                     entries
                 }
             },
-            requestedTask = requestedTask,
+            requestedNoteLine = requestedNoteLine,
             onNoteRequestHandled = onNoteRequestHandled,
         )
         model.snsComposer?.let { composer ->

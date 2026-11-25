@@ -1,7 +1,4 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <color name="task_widget_background">#232229</color>
-    <color name="task_widget_text">#EAE6EF</color>
-    <color name="task_widget_secondary_text">#CAC4D0</color>
-    <color name="task_widget_divider">#49454F</color>
+    <color name="task_widget_secondary_text">#D2D2D2</color>
 </resources>

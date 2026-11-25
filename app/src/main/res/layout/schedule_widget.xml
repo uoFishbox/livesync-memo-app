@@ -1,0 +1,51 @@
+<?xml version="1.0" encoding="utf-8"?>
+<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    android:id="@android:id/background"
+    android:layout_width="match_parent"
+    android:layout_height="match_parent"
+    android:background="@drawable/schedule_widget_background"
+    android:clipToOutline="true"
+    android:orientation="vertical"
+    android:padding="12dp">
+
+    <LinearLayout
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:gravity="center_vertical"
+        android:orientation="horizontal"
+        android:paddingBottom="8dp">
+
+        <TextView
+            android:id="@+id/schedule_widget_month"
+            android:layout_width="0dp"
+            android:layout_height="wrap_content"
+            android:layout_weight="1"
+            android:accessibilityHeading="true"
+            android:gravity="center_vertical"
+            android:minHeight="48dp"
+            android:paddingStart="8dp"
+            android:paddingEnd="4dp"
+            android:text="@string/schedule_widget_title"
+            android:textColor="@color/schedule_widget_text"
+            android:textSize="22sp"
+            android:textStyle="bold" />
+
+        <ImageView
+            android:id="@+id/schedule_widget_add"
+            android:layout_width="56dp"
+            android:layout_height="48dp"
+            android:background="@drawable/schedule_widget_pill"
+            android:contentDescription="@string/schedule_widget_add"
+            android:scaleType="center"
+            android:src="@drawable/ic_vault_add"
+            android:tint="@color/schedule_widget_on_accent" />
+    </LinearLayout>
+
+    <ListView
+        android:id="@+id/schedule_widget_list"
+        android:layout_width="match_parent"
+        android:layout_height="0dp"
+        android:layout_weight="1"
+        android:divider="@null"
+        android:listSelector="@android:color/transparent" />
+</LinearLayout>

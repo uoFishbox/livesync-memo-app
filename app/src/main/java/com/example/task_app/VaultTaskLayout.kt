@@ -25,10 +25,11 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Checkbox
+import androidx.compose.material3.CheckboxDefaults
 import androidx.compose.material3.DrawerValue
 import androidx.compose.material3.FilterChip
-import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
@@ -51,24 +52,22 @@ import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.drawBehind
-import androidx.compose.ui.draw.drawWithCache
-import androidx.compose.ui.geometry.Offset
-import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.res.colorResource
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.tooling.preview.Preview
-import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LifecycleEventEffect
@@ -87,8 +86,8 @@ internal fun VaultTaskLayout(
     busy: Boolean,
     editedPath: String?,
     onCompleteTask: (String, NoteTaskList, Int) -> Unit,
-    onOpenTask: (TaskLocation, onOpened: () -> Unit) -> Unit,
-    requestedTask: TaskLocation?,
+    onOpenTask: (NoteLineLocation, onOpened: () -> Unit) -> Unit,
+    requestedNoteLine: NoteLineLocation?,
     onNoteRequestHandled: () -> Unit,
     content: @Composable (Modifier, openTasks: () -> Unit) -> Unit,
 ) {
@@ -96,9 +95,9 @@ internal fun VaultTaskLayout(
     var drawerWidthPx by remember { mutableIntStateOf(0) }
     val scope = rememberCoroutineScope()
     val closeTasks: () -> Unit = { scope.launch { drawer.close() } }
-    LaunchedEffect(requestedTask, busy) {
-        if (requestedTask != null && !busy) {
-            onOpenTask(requestedTask, closeTasks)
+    LaunchedEffect(requestedNoteLine, busy) {
+        if (requestedNoteLine != null && !busy) {
+            onOpenTask(requestedNoteLine, closeTasks)
             onNoteRequestHandled()
         }
     }
@@ -110,7 +109,9 @@ internal fun VaultTaskLayout(
         drawerContent = {
             ModalDrawerSheet(
                 modifier = Modifier.onSizeChanged { drawerWidthPx = it.width },
-                drawerContainerColor = MaterialTheme.colorScheme.surfaceContainerLow,
+                drawerShape = RoundedCornerShape(topEnd = 24.dp, bottomEnd = 24.dp),
+                drawerContainerColor = colorResource(R.color.schedule_widget_background),
+                drawerContentColor = colorResource(R.color.schedule_widget_text),
             ) {
                 VaultTaskPanel(
                     error = error,
@@ -182,7 +183,7 @@ private fun VaultTaskPanel(
         }
     }
 
-    val colors = MaterialTheme.colorScheme
+    val textColor = colorResource(R.color.schedule_widget_text)
     val locale = LocalConfiguration.current.locales[0]
     val timeFormat = remember(locale) { DateTimeFormatter.ofLocalizedTime(FormatStyle.SHORT).withLocale(locale) }
     val compactDateFormat = remember(locale) {
@@ -209,7 +210,7 @@ private fun VaultTaskPanel(
                     Text(
                         stringResource(R.string.vault_tasks_count, total),
                         style = MaterialTheme.typography.bodyMedium,
-                        color = colors.onSurfaceVariant,
+                        color = textColor,
                     )
                 }
             }
@@ -237,13 +238,11 @@ private fun VaultTaskPanel(
                 )
             }
         }
-        HorizontalDivider()
-
         if (error != null) {
             VaultError(error, Modifier.padding(horizontal = 16.dp, vertical = 8.dp))
         }
         BoxWithConstraints(Modifier.fillMaxWidth().weight(1f)) {
-            val anchorY = maxHeight / 2 - TimelineDateMarkerOffset
+            val anchorY = maxHeight / 2 - TimelineDateMinHeight / 2
             // The list needs enough space on either side of today to reach the center.
             val topPadding = if (dates.isEmpty()) {
                 12.dp
@@ -278,37 +277,7 @@ private fun VaultTaskPanel(
             }
 
             LazyColumn(
-                modifier = Modifier.fillMaxSize().drawWithCache {
-                    val background = colors.surfaceContainerLow
-                    val edge = background.copy(alpha = 0.8f)
-                    val clear = background.copy(alpha = 0f)
-                    val fadeFraction = (14.dp.toPx() / size.height.coerceAtLeast(1f)).coerceAtMost(0.5f)
-                    val fade = Brush.verticalGradient(
-                        0f to edge,
-                        fadeFraction to clear,
-                        (1f - fadeFraction) to clear,
-                        1f to edge,
-                    )
-
-                    onDrawWithContent {
-                        if (dates.isNotEmpty()) {
-                            val layout = listState.layoutInfo
-                            val firstUndated = layout.visibleItemsInfo.firstOrNull {
-                                it.contentType == "undated-note" || it.contentType == "undated-task"
-                            }
-                            val endY = firstUndated?.let {
-                                (it.offset - layout.viewportStartOffset).toFloat().coerceIn(0f, size.height)
-                            } ?: size.height
-                            val startX = TimelineListSidePadding.roundToPx() + TimelineRailOffset.toPx()
-                            val x = if (layoutDirection == LayoutDirection.Ltr) startX else size.width - startX
-                            if (endY > 0f) {
-                                drawLine(colors.outlineVariant, Offset(x, 0f), Offset(x, endY), strokeWidth = 1.dp.toPx())
-                            }
-                        }
-                        drawContent()
-                        drawRect(fade)
-                    }
-                },
+                modifier = Modifier.fillMaxSize(),
                 state = listState,
                 contentPadding = PaddingValues(
                     start = TimelineListSidePadding,
@@ -342,9 +311,26 @@ private fun VaultTaskPanel(
                             if (notes.isEmpty()) {
                                 item(key = "today", contentType = "dated-task") {
                                     TaskTimelineRow(
-                                        date, isToday, date.year != today.year,
-                                        compactDateFormat, weekdayFormat, fullDateFormat,
-                                    )
+                                        date, today, compactDateFormat, weekdayFormat, fullDateFormat,
+                                    ) {
+                                        Surface(
+                                            modifier = Modifier.fillMaxWidth().heightIn(min = TimelineCardMinHeight),
+                                            shape = TimelineCardShape,
+                                            color = colorResource(R.color.schedule_widget_empty_card),
+                                            contentColor = textColor,
+                                        ) {
+                                            Box(
+                                                Modifier.padding(horizontal = 12.dp, vertical = 10.dp),
+                                                contentAlignment = Alignment.CenterStart,
+                                            ) {
+                                                Text(
+                                                    stringResource(R.string.schedule_widget_empty_day),
+                                                    style = MaterialTheme.typography.bodyLarge,
+                                                    fontWeight = FontWeight.SemiBold,
+                                                )
+                                            }
+                                        }
+                                    }
                                 }
                             }
                             notes.forEachIndexed { noteIndex, note ->
@@ -353,8 +339,7 @@ private fun VaultTaskPanel(
                                     item(key = "task:${note.path}:$originalIndex", contentType = "dated-task") {
                                         TaskTimelineRow(
                                             date.takeIf { showDate },
-                                            isToday = isToday && showDate,
-                                            showYear = date.year != today.year,
+                                            today,
                                             compactDateFormat,
                                             weekdayFormat,
                                             fullDateFormat,
@@ -402,73 +387,71 @@ private fun VaultTaskPanel(
     }
 }
 
-private val TimelineRowMinHeight = 52.dp
-private val TimelineDateMarkerOffset = 20.dp
 private val TimelineListSidePadding = 12.dp
-private val TimelineDateWidth = 60.dp
-private val TimelineRailOffset = TimelineDateWidth + 6.dp
-private val TimelineTaskStart = TimelineDateWidth + 16.dp
+private val TimelineDateWidth = 48.dp
+private val TimelineDateMinHeight = 48.dp
+private val TimelineCardMinHeight = 56.dp
+private val TimelineCardShape = RoundedCornerShape(14.dp)
+private val TimelineRowSpacing = 8.dp
+private val TimelineRowMinHeight = TimelineCardMinHeight + TimelineRowSpacing
+private val TimelineTaskStart = TimelineDateWidth + 8.dp
 
 @Composable
 private fun TaskTimelineRow(
     date: LocalDate?,
-    isToday: Boolean,
-    showYear: Boolean,
+    today: LocalDate,
     compactDateFormat: DateTimeFormatter,
     weekdayFormat: DateTimeFormatter,
     fullDateFormat: DateTimeFormatter,
-    content: @Composable () -> Unit = {},
+    content: @Composable () -> Unit,
 ) {
-    val colors = MaterialTheme.colorScheme
     Row(
-        Modifier.fillMaxWidth()
-            .drawBehind {
-                if (date != null) {
-                    val startX = TimelineRailOffset.toPx()
-                    val x = if (layoutDirection == LayoutDirection.Ltr) startX else size.width - startX
-                    drawCircle(
-                        color = if (isToday) colors.onSurface else colors.outline,
-                        radius = if (isToday) 4.dp.toPx() else 2.dp.toPx(),
-                        center = Offset(x, TimelineDateMarkerOffset.toPx()),
-                    )
-                }
-            }
-            .heightIn(min = TimelineRowMinHeight)
-            .padding(bottom = 8.dp),
+        Modifier.fillMaxWidth().padding(bottom = TimelineRowSpacing),
+        horizontalArrangement = Arrangement.spacedBy(TimelineTaskStart - TimelineDateWidth),
     ) {
         Box(Modifier.width(TimelineDateWidth)) {
             if (date != null) {
+                val isToday = date == today
                 val fullDate = date.format(fullDateFormat)
                 val label = if (isToday) "${stringResource(R.string.vault_calendar_today)}, $fullDate" else fullDate
-                Column(
-                    modifier = Modifier.fillMaxWidth().padding(top = 8.dp, end = 4.dp)
-                        .semantics(mergeDescendants = true) {
+                val dayLabel = if (date.month == today.month && date.year == today.year) {
+                    date.dayOfMonth.toString()
+                } else {
+                    date.format(compactDateFormat)
+                }
+                Surface(
+                    modifier = Modifier.fillMaxWidth()
+                        .heightIn(min = TimelineDateMinHeight)
+                        .clearAndSetSemantics {
                             heading()
                             contentDescription = label
                         },
-                    horizontalAlignment = Alignment.End,
+                    shape = RoundedCornerShape(32.dp),
+                    color = if (isToday) colorResource(R.color.schedule_widget_accent) else Color.Transparent,
+                    contentColor = colorResource(
+                        if (isToday) R.color.schedule_widget_on_accent else R.color.schedule_widget_text,
+                    ),
                 ) {
-                    Text(
-                        date.format(compactDateFormat),
-                        style = MaterialTheme.typography.titleSmall,
-                        fontWeight = if (isToday) FontWeight.Bold else FontWeight.Medium,
-                    )
-                    Text(
-                        date.format(weekdayFormat),
-                        style = MaterialTheme.typography.labelSmall,
-                        color = colors.onSurfaceVariant,
-                    )
-                    if (showYear) {
+                    Column(
+                        modifier = Modifier.padding(vertical = 4.dp),
+                        horizontalAlignment = Alignment.CenterHorizontally,
+                        verticalArrangement = Arrangement.Center,
+                    ) {
+                        Text(date.format(weekdayFormat), style = MaterialTheme.typography.labelMedium)
                         Text(
-                            date.year.toString(),
-                            style = MaterialTheme.typography.labelSmall,
-                            color = colors.onSurfaceVariant,
+                            dayLabel,
+                            style = MaterialTheme.typography.titleSmall,
+                            fontWeight = if (isToday) FontWeight.Bold else FontWeight.Medium,
+                            textAlign = TextAlign.Center,
                         )
+                        if (date.year != today.year) {
+                            Text(date.year.toString(), style = MaterialTheme.typography.labelSmall)
+                        }
                     }
                 }
             }
         }
-        Box(Modifier.weight(1f).padding(start = TimelineTaskStart - TimelineDateWidth)) { content() }
+        Box(Modifier.weight(1f)) { content() }
     }
 }
 
@@ -481,7 +464,7 @@ private fun TaskListMessage(message: String) {
         Text(
             message,
             style = MaterialTheme.typography.bodyMedium,
-            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            color = colorResource(R.color.schedule_widget_text),
             textAlign = TextAlign.Center,
         )
     }
@@ -499,7 +482,7 @@ private fun TaskNoteHeading(path: String) {
 }
 
 @Composable
-internal fun VaultTaskRow(
+private fun VaultTaskRow(
     task: NoteTask,
     scheduledTime: String?,
     onComplete: () -> Unit,
@@ -507,29 +490,43 @@ internal fun VaultTaskRow(
     canComplete: Boolean,
     canOpen: Boolean,
 ) {
-    val colors = MaterialTheme.colorScheme
     val completeLabel = stringResource(R.string.vault_task_complete, task.sourceText)
-    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-        Checkbox(
-            checked = false,
-            onCheckedChange = { onComplete() },
-            enabled = canComplete,
-            modifier = Modifier.semantics { contentDescription = completeLabel },
-        )
-        Column(
-            modifier = Modifier.weight(1f)
-                .heightIn(min = 56.dp)
-                .clickable(enabled = canOpen, role = Role.Button, onClick = onOpenNote)
-                .padding(start = 4.dp, top = 12.dp, end = 12.dp, bottom = 12.dp),
-            verticalArrangement = Arrangement.spacedBy(4.dp, Alignment.CenterVertically),
-        ) {
-            Text(task.title, style = MaterialTheme.typography.bodyLarge)
-            if (scheduledTime != null) {
+    Surface(
+        modifier = Modifier.fillMaxWidth(),
+        shape = TimelineCardShape,
+        color = colorResource(R.color.schedule_widget_card),
+        contentColor = Color.White,
+    ) {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Checkbox(
+                checked = false,
+                onCheckedChange = { onComplete() },
+                enabled = canComplete,
+                colors = CheckboxDefaults.colors(
+                    uncheckedColor = Color.White,
+                    disabledUncheckedColor = Color.White.copy(alpha = 0.38f),
+                ),
+                modifier = Modifier.semantics { contentDescription = completeLabel },
+            )
+            Column(
+                modifier = Modifier.weight(1f)
+                    .heightIn(min = TimelineCardMinHeight)
+                    .clickable(enabled = canOpen, role = Role.Button, onClick = onOpenNote)
+                    .padding(start = 4.dp, top = 10.dp, end = 12.dp, bottom = 10.dp),
+                verticalArrangement = Arrangement.spacedBy(3.dp, Alignment.CenterVertically),
+            ) {
                 Text(
-                    stringResource(R.string.vault_task_scheduled_time, scheduledTime),
-                    style = MaterialTheme.typography.labelMedium,
-                    color = colors.onSurfaceVariant,
+                    task.title,
+                    style = MaterialTheme.typography.bodyLarge,
+                    fontWeight = FontWeight.Bold,
                 )
+                if (scheduledTime != null) {
+                    Text(
+                        stringResource(R.string.vault_task_scheduled_time, scheduledTime),
+                        style = MaterialTheme.typography.bodySmall,
+                        color = colorResource(R.color.schedule_widget_event_time),
+                    )
+                }
             }
         }
     }
@@ -599,7 +596,10 @@ private fun TaskReminderPermissions() {
 private fun VaultTaskPanelPreview() {
     val day = LocalDate.of(2026, 11, 22)
     TaskappTheme {
-        Surface(color = MaterialTheme.colorScheme.surfaceContainerLow) {
+        Surface(
+            color = colorResource(R.color.schedule_widget_background),
+            contentColor = colorResource(R.color.schedule_widget_text),
+        ) {
             VaultTaskPanel(
                 error = null,
                 today = day,
@@ -651,7 +651,10 @@ private fun VaultTaskPanelManyFuturePreview() {
         )
     }
     TaskappTheme {
-        Surface(color = MaterialTheme.colorScheme.surfaceContainerLow) {
+        Surface(
+            color = colorResource(R.color.schedule_widget_background),
+            contentColor = colorResource(R.color.schedule_widget_text),
+        ) {
             VaultTaskPanel(
                 error = null,
                 today = day,

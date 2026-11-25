@@ -6,6 +6,7 @@ import android.appwidget.AppWidgetProvider
 import android.content.ComponentName
 import android.content.Context
 import android.content.Intent
+import android.os.Bundle
 import android.util.Log
 import android.view.View
 import android.widget.RemoteViews
@@ -22,10 +23,22 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
 
 internal const val ACTION_OPEN_WIDGET_NOTE = "com.example.task_app.action.OPEN_WIDGET_NOTE"
-internal const val EXTRA_WIDGET_NOTE_SCOPE = "com.example.task_app.extra.WIDGET_NOTE_SCOPE"
-internal const val EXTRA_WIDGET_NOTE_PATH = "com.example.task_app.extra.WIDGET_NOTE_PATH"
-internal const val EXTRA_WIDGET_TASK_INDEX = "com.example.task_app.extra.WIDGET_TASK_INDEX"
-internal const val EXTRA_WIDGET_TASK_SOURCE = "com.example.task_app.extra.WIDGET_TASK_SOURCE"
+private const val EXTRA_WIDGET_NOTE_SCOPE = "com.example.task_app.extra.WIDGET_NOTE_SCOPE"
+private const val EXTRA_WIDGET_NOTE_PATH = "com.example.task_app.extra.WIDGET_NOTE_PATH"
+private const val EXTRA_WIDGET_TASK_INDEX = "com.example.task_app.extra.WIDGET_TASK_INDEX"
+private const val EXTRA_WIDGET_TASK_SOURCE = "com.example.task_app.extra.WIDGET_TASK_SOURCE"
+private const val EXTRA_WIDGET_EVENT_LINE = "com.example.task_app.extra.WIDGET_EVENT_LINE"
+private const val EXTRA_WIDGET_EVENT_SOURCE = "com.example.task_app.extra.WIDGET_EVENT_SOURCE"
+
+internal fun widgetOpenNotePendingIntent(context: Context): PendingIntent = PendingIntent.getActivity(
+    context,
+    0,
+    Intent(context, MainActivity::class.java).apply {
+        action = ACTION_OPEN_WIDGET_NOTE
+        flags = Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP or Intent.FLAG_ACTIVITY_SINGLE_TOP
+    },
+    PendingIntent.FLAG_MUTABLE,
+)
 
 class TaskListWidgetProvider : AppWidgetProvider() {
     @Suppress("DEPRECATION")
@@ -36,19 +49,10 @@ class TaskListWidgetProvider : AppWidgetProvider() {
             Intent.makeMainActivity(ComponentName(context, MainActivity::class.java)),
             PendingIntent.FLAG_IMMUTABLE,
         )
-        val openNote = PendingIntent.getActivity(
-            context,
-            0,
-            Intent(context, MainActivity::class.java).apply {
-                action = ACTION_OPEN_WIDGET_NOTE
-                flags = Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP or Intent.FLAG_ACTIVITY_SINGLE_TOP
-            },
-            PendingIntent.FLAG_MUTABLE,
-        )
         val views = RemoteViews(context.packageName, R.layout.task_list_widget).apply {
             setRemoteAdapter(R.id.task_widget_list, Intent(context, TaskListWidgetService::class.java))
             setEmptyView(R.id.task_widget_list, R.id.task_widget_empty)
-            setPendingIntentTemplate(R.id.task_widget_list, openNote)
+            setPendingIntentTemplate(R.id.task_widget_list, widgetOpenNotePendingIntent(context))
             setOnClickPendingIntent(R.id.task_widget_header, openApp)
         }
         manager.updateAppWidget(appWidgetIds, views)
@@ -56,7 +60,7 @@ class TaskListWidgetProvider : AppWidgetProvider() {
     }
 }
 
-internal class TaskListWidgetUpdates(context: Context, database: NoteDatabase) {
+internal class VaultWidgetUpdates(context: Context, database: NoteDatabase) {
     private val connectionChanges = MutableStateFlow(0L)
 
     init {
@@ -70,6 +74,7 @@ internal class TaskListWidgetUpdates(context: Context, database: NoteDatabase) {
                         @Suppress("DEPRECATION")
                         manager.notifyAppWidgetViewDataChanged(ids, R.id.task_widget_list)
                     }
+                    refreshScheduleWidgets(context)
                 }
         }
     }
@@ -83,7 +88,36 @@ class TaskListWidgetService : RemoteViewsService() {
     override fun onGetViewFactory(intent: Intent): RemoteViewsFactory = TaskListWidgetFactory(applicationContext)
 }
 
-internal data class WidgetNoteTarget(val scope: String, val task: TaskLocation)
+internal data class WidgetNoteTarget(val scope: String, val location: NoteLineLocation) {
+    fun toBundle(): Bundle = Bundle().apply {
+        putString(EXTRA_WIDGET_NOTE_SCOPE, scope)
+        putString(EXTRA_WIDGET_NOTE_PATH, location.path)
+        when (location) {
+            is TaskLocation -> {
+                putInt(EXTRA_WIDGET_TASK_INDEX, location.index)
+                putString(EXTRA_WIDGET_TASK_SOURCE, location.sourceText)
+            }
+            is EventLocation -> {
+                putInt(EXTRA_WIDGET_EVENT_LINE, location.line.number)
+                putString(EXTRA_WIDGET_EVENT_SOURCE, location.line.text)
+            }
+        }
+    }
+}
+
+internal fun Bundle.widgetNoteTarget(): WidgetNoteTarget? {
+    val scope = getString(EXTRA_WIDGET_NOTE_SCOPE) ?: return null
+    val path = getString(EXTRA_WIDGET_NOTE_PATH)?.takeIf { it.isNotBlank() } ?: return null
+    val line = getInt(EXTRA_WIDGET_EVENT_LINE)
+    if (line > 0) {
+        val source = getString(EXTRA_WIDGET_EVENT_SOURCE) ?: return null
+        return WidgetNoteTarget(scope, EventLocation(path, MarkdownSourceLine(line, source)))
+    }
+    val index = getInt(EXTRA_WIDGET_TASK_INDEX, -1)
+    if (index < 0) return null
+    val source = getString(EXTRA_WIDGET_TASK_SOURCE) ?: return null
+    return WidgetNoteTarget(scope, TaskLocation(path, index, source))
+}
 
 private data class WidgetTaskRow(
     val title: String,
@@ -135,14 +169,9 @@ private class TaskListWidgetFactory(private val context: Context) : RemoteViewsS
             setTextViewText(R.id.task_widget_row_title, row.title)
             setTextViewText(R.id.task_widget_row_details, row.details)
             setViewVisibility(R.id.task_widget_row_details, if (row.details == null) View.GONE else View.VISIBLE)
-            row.note?.let { note ->
-                setOnClickFillInIntent(R.id.task_widget_row, Intent().apply {
-                    putExtra(EXTRA_WIDGET_NOTE_SCOPE, note.scope)
-                    putExtra(EXTRA_WIDGET_NOTE_PATH, note.task.path)
-                    putExtra(EXTRA_WIDGET_TASK_INDEX, note.task.index)
-                    putExtra(EXTRA_WIDGET_TASK_SOURCE, note.task.sourceText)
-                })
-            }
+            setContentDescription(R.id.task_widget_row, listOfNotNull(row.title, row.details).joinToString("、"))
+            val click = row.note?.let { Intent().putExtras(it.toBundle()) }
+            setOnClickFillInIntent(R.id.task_widget_row, click)
         }
     }
 }

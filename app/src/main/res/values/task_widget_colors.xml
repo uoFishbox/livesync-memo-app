@@ -1,7 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <color name="task_widget_background">#F6F5FA</color>
-    <color name="task_widget_text">#1C1B20</color>
-    <color name="task_widget_secondary_text">#49454F</color>
-    <color name="task_widget_divider">#DDD9E4</color>
+    <color name="task_widget_background">@color/schedule_widget_background</color>
+    <color name="task_widget_text">@color/schedule_widget_text</color>
+    <color name="task_widget_secondary_text">#424242</color>
 </resources>

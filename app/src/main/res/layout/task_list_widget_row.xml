@@ -3,26 +3,26 @@
     android:id="@+id/task_widget_row"
     android:layout_width="match_parent"
     android:layout_height="wrap_content"
+    android:background="@drawable/schedule_widget_card"
+    android:gravity="center_vertical"
+    android:minHeight="48dp"
     android:orientation="vertical"
-    android:paddingHorizontal="8dp"
-    android:paddingVertical="8dp">
+    android:paddingHorizontal="12dp"
+    android:paddingVertical="10dp">
 
     <TextView
         android:id="@+id/task_widget_row_title"
-        android:layout_width="match_parent"
-        android:layout_height="wrap_content"
-        android:ellipsize="end"
-        android:maxLines="2"
-        android:textColor="@color/task_widget_text"
-        android:textSize="15sp" />
+        style="@style/ScheduleWidgetRowTitle"
+        android:textColor="@android:color/white" />
 
     <TextView
         android:id="@+id/task_widget_row_details"
         android:layout_width="match_parent"
         android:layout_height="wrap_content"
-        android:layout_marginTop="2dp"
+        android:layout_marginTop="3dp"
         android:ellipsize="end"
+        android:importantForAccessibility="no"
         android:maxLines="1"
-        android:textColor="@color/task_widget_secondary_text"
-        android:textSize="12sp" />
+        android:textColor="@color/schedule_widget_event_time"
+        android:textSize="13sp" />
 </LinearLayout>

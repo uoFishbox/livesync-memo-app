@@ -124,6 +124,9 @@ internal class NoteRepository(private val database: NoteDatabase, private val cl
             .map { notes -> notes.flatMap { it.toDayTimelineEntries(date) } }
             .flowOn(Dispatchers.Default)
 
+    suspend fun upcomingEventNotes(connection: VaultConnection, today: LocalDate) =
+        dao.upcomingEventNotes(connection.scope, connection.directoryPrefix, "$today.md")
+
     fun note(connection: VaultConnection, path: String) = dao.observeNote(connection.scope, path)
 
     suspend fun createDailyNote(connection: VaultConnection, path: String, body: String = ""): Boolean {

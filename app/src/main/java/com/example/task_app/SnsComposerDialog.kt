@@ -82,12 +82,15 @@ internal fun SnsComposerDialog(
     val editorFocus = remember(document) { EditorFocus(atStartup = !composer.finished) }
     val canEdit = !busy && !dismissing && !composer.finished
     val submitLabel = when {
-        composer.editing != null -> if (busy) R.string.vault_saving else R.string.vault_save
+        composer.addingSchedule || composer.editing != null -> if (busy) R.string.vault_saving else R.string.vault_save
         composer.replyingTo != null -> if (busy) R.string.vault_sns_replying else R.string.vault_sns_reply
         else -> if (busy) R.string.vault_sns_publishing else R.string.vault_sns_publish
     }
-    val placeholder = if (composer.replyingTo != null) R.string.vault_sns_reply_placeholder
-        else R.string.vault_sns_post_placeholder
+    val placeholder = when {
+        composer.addingSchedule -> R.string.vault_schedule_entry_placeholder
+        composer.replyingTo != null -> R.string.vault_sns_reply_placeholder
+        else -> R.string.vault_sns_post_placeholder
+    }
 
     ModalBottomSheet(
         onDismissRequest = onDismiss,

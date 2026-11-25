@@ -43,15 +43,15 @@ internal fun DailyNoteBody.toDayTimelineEntries(date: LocalDate): List<DayTimeli
             end = task.endTime,
             completion = TimelineTaskCompletion(tasks, index),
         )
-    } + events()
+    } + toTimelineEvents()
 }
 
-internal fun hasTimelineEvents(body: String): Boolean =
-    timedEventLines(body, includeSnsPosts = true).isNotEmpty()
+internal fun hasTimelineEvents(body: String, includeSnsPosts: Boolean = true): Boolean =
+    timedEventLines(body, includeSnsPosts).isNotEmpty()
 
 private val eventListMarker = Regex("""^[-+*][ \t]+""")
 
-private fun DailyNoteBody.events(): List<DayTimelineEntry> {
+internal fun DailyNoteBody.toTimelineEvents(): List<DayTimelineEntry> {
     val sourceLines = body.lines()
     return timedEventLines(body, includeSnsPosts = true).entries.sortedBy { it.key }.map { (index, item) ->
         DayTimelineEntry(

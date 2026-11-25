@@ -12,13 +12,14 @@
         android:id="@+id/task_widget_header"
         android:layout_width="match_parent"
         android:layout_height="wrap_content"
+        android:layout_marginBottom="8dp"
         android:accessibilityHeading="true"
         android:gravity="center_vertical"
         android:minHeight="48dp"
         android:paddingHorizontal="8dp"
         android:text="@string/task_widget_title"
         android:textColor="@color/task_widget_text"
-        android:textSize="20sp"
+        android:textSize="22sp"
         android:textStyle="bold" />
 
     <FrameLayout
@@ -30,18 +31,23 @@
             android:id="@+id/task_widget_list"
             android:layout_width="match_parent"
             android:layout_height="match_parent"
-            android:divider="@color/task_widget_divider"
-            android:dividerHeight="1dp"
+            android:divider="@android:color/transparent"
+            android:dividerHeight="8dp"
+            android:listSelector="@android:color/transparent"
             android:visibility="gone" />
 
         <TextView
             android:id="@+id/task_widget_empty"
             android:layout_width="match_parent"
-            android:layout_height="match_parent"
-            android:gravity="center"
-            android:paddingHorizontal="8dp"
+            android:layout_height="wrap_content"
+            android:background="@drawable/schedule_widget_empty_card"
+            android:gravity="center_vertical"
+            android:minHeight="48dp"
+            android:paddingHorizontal="12dp"
+            android:paddingVertical="10dp"
             android:text="@string/vault_tasks_empty"
             android:textColor="@color/task_widget_secondary_text"
-            android:textSize="14sp" />
+            android:textSize="16sp"
+            android:textStyle="bold" />
     </FrameLayout>
 </LinearLayout>
