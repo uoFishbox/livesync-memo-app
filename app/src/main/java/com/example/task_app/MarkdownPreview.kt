@@ -133,6 +133,7 @@ internal fun appendSnsPost(body: String, markdown: String, publishedAt: OffsetDa
 }
 
 internal class SnsNoteSource(val note: DailyNoteBody) {
+    val date = note.path.dailyNoteDate()
     val linkId by lazy(LazyThreadSafetyMode.NONE) {
         UUID.nameUUIDFromBytes("${note.path}\u0000${note.draftId}\u0000${note.remoteRevision}".toByteArray())
     }
@@ -251,6 +252,8 @@ internal data class SnsPostPreview(
     val html: String,
     val tasks: Map<String, SnsTaskEdit>,
     val links: Set<HttpUrl>,
+    val dueDate: LocalDate?,
+    val hasPendingItem: Boolean,
 )
 
 private class SnsTaskLink(
@@ -264,6 +267,8 @@ private val snsTaskMarker = Regex("""[ \t]*\[([ xX\t])][ \t]+""")
 
 internal fun renderSnsPost(post: SnsPost): SnsPostPreview {
     val document = snsPostParser.parse(post.markdown)
+    var hasTask = false
+    var hasOpenTask = false
     val tasks = mutableMapOf<String, SnsTaskEdit>()
     val links = linkedSetOf<HttpUrl>()
     document.accept(object : AbstractVisitor() {
@@ -278,6 +283,8 @@ internal fun renderSnsPost(post: SnsPost): SnsPostPreview {
         override fun visit(listItem: ListItem) {
             val marker = listItem.firstChild as? TaskListItemMarker
             if (marker != null) {
+                hasTask = true
+                if (!marker.isChecked) hasOpenTask = true
                 post.taskLink(marker)?.let { link ->
                     tasks[link.url] = link.edit
                     listItem.prependChild(link)
@@ -287,7 +294,9 @@ internal fun renderSnsPost(post: SnsPost): SnsPostPreview {
             visitChildren(listItem)
         }
     })
-    return SnsPostPreview(previewRenderer.render(document), tasks, links)
+    val hasPendingItem = hasOpenTask || hasTimelineEvents(post.markdown, includeSnsPosts = false)
+    val dueDate = post.source.date.takeIf { hasTask || hasPendingItem }
+    return SnsPostPreview(previewRenderer.render(document), tasks, links, dueDate, hasPendingItem)
 }
 
 private fun Link.hasOnlyImages(): Boolean {
@@ -367,6 +376,14 @@ internal class SnsPostCache {
         return posts
     }
 
+    fun partitionThreads(
+        threads: List<SnsThread>,
+        selectedDate: LocalDate,
+    ): Pair<List<SnsThread>, List<SnsThread>> = threads.partition { (post, replies) ->
+        post.source.date == selectedDate &&
+            (render(post).hasPendingItem || replies.any { render(it).hasPendingItem })
+    }
+
     fun render(post: SnsPost): SnsPostPreview {
         val note = post.source.note
         val rendered = entries[note.path]?.takeIf { it.note === note }?.rendered
@@ -383,6 +400,9 @@ internal class SnsPostCache {
             append("\" data-epoch-second=\"").append(post.publishedAt.toEpochSecond())
             append("\"></time>")
             if (post.reply == null) append("</a>")
+            preview.dueDate?.let { date ->
+                append("<time class=\"post-due\" datetime=\"$date\">$date</time>")
+            }
             append("</header>")
             append("<div class=\"post-body\">").append(preview.html).append("</div>")
             val writer = HtmlWriter(this)

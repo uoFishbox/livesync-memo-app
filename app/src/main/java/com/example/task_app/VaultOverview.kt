@@ -85,7 +85,13 @@ internal fun VaultOverview(
         taskToReveal: NoteLineLocation?,
         toolbarSwipeModifier: Modifier,
     ) -> Unit,
-    snsTimeline: @Composable (LocalDate?, (LocalDate) -> Unit, (String) -> Unit, Modifier) -> Unit,
+    snsTimeline: @Composable (
+        selectedDate: LocalDate,
+        jumpDate: LocalDate?,
+        onJumpHandled: (LocalDate) -> Unit,
+        onOpenNote: (String) -> Unit,
+        modifier: Modifier,
+    ) -> Unit,
     onComposePost: (LocalDate, String?) -> Unit,
     onClearEditorFocus: () -> Unit,
     onLeave: SaveBeforeNavigation,
@@ -209,6 +215,7 @@ internal fun VaultOverview(
                             VaultError(error, Modifier.padding(horizontal = 16.dp, vertical = 8.dp))
                         }
                         snsTimeline(
+                            editorDate,
                             selection.snsJumpDate,
                             navigation::acknowledgeSnsJump,
                             { notePath -> navigation.openSnsNote(notePath, onLeave) },
@@ -527,7 +534,7 @@ private fun VaultOverviewPreviewContent(darkTheme: Boolean) {
                     )
                 }
             },
-            snsTimeline = { _, _, _, modifier -> Text(stringResource(R.string.vault_sns_empty), modifier) },
+            snsTimeline = { _, _, _, _, modifier -> Text(stringResource(R.string.vault_sns_empty), modifier) },
             onComposePost = { _, _ -> },
             onClearEditorFocus = {},
             onLeave = { action, _ -> action() },

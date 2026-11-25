@@ -203,6 +203,62 @@ class SnsPostsTest {
     }
 
     @Test
+    fun prioritizesOnlyOpenTasksAndSchedulesForTheSelectedNoteDate() {
+        val selectedDate = LocalDate.of(2026, 11, 25)
+        val otherDate = selectedDate.minusDays(1)
+        val selectedNote = DailyNoteBody(
+            "daily/$selectedDate.md",
+            """
+                ~~~wr 2026-11-20T08:00:00Z
+                - [ ] 提出する
+                ~~~
+
+                ~~~wr 2026-11-21T08:00:00Z
+                - [x] 完了したタスク
+                12:00〜13:00 昼休み
+                ~~~
+
+                ~~~wr 2026-11-22T08:00:00Z
+                - [x] 完了済み
+                ~~~
+            """.trimIndent(),
+        )
+        val otherNote = DailyNoteBody("daily/$otherDate.md", "~~~$POST_INFO\n- [ ] 別の日のタスク\n~~~")
+        val cache = SnsPostCache()
+        val threads = snsThreads(cache.posts(listOf(selectedNote, otherNote)))
+
+        val (priority, other) = cache.partitionThreads(threads, selectedDate)
+        assertEquals(listOf(threads[2], threads[3]), priority)
+        assertEquals(listOf(threads[0], threads[1]), other)
+        assertEquals(listOf(threads[0]), cache.partitionThreads(threads, otherDate).first)
+        assertEquals(emptyList<SnsThread>() to threads, cache.partitionThreads(threads, otherDate.minusDays(1)))
+
+        val updated = selectedNote.copy(body = selectedNote.body.replace("- [ ] 提出する", "- [x] 提出する"))
+        val updatedThreads = snsThreads(cache.posts(listOf(updated, otherNote)))
+        val (updatedPriority, updatedOther) = cache.partitionThreads(updatedThreads, selectedDate)
+        assertEquals(listOf(updatedThreads[2]), updatedPriority)
+        assertEquals(listOf(updatedThreads[0], updatedThreads[1], updatedThreads[3]), updatedOther)
+    }
+
+    @Test
+    fun prioritizesAnEntireThreadWhenItsReplyContainsAnOpenTask() {
+        val date = LocalDate.of(2026, 11, 25)
+        val body = checkNotNull(appendSnsPost("", "親投稿", postTime))
+        val note = DailyNoteBody("daily/$date.md", body)
+        val parent = dailyNotePosts(listOf(note)).single()
+        val withReply = checkNotNull(parent.appendReply(body, "- [ ] 返信のタスク", postTime.plusMinutes(1)))
+        val cache = SnsPostCache()
+        val threads = snsThreads(cache.posts(listOf(note.copy(body = withReply))))
+
+        val (priority, other) = cache.partitionThreads(threads, date)
+
+        assertEquals(threads, priority)
+        assertEquals("親投稿", priority.single().post.editableMarkdown)
+        assertEquals("- [ ] 返信のタスク", priority.single().replies.single().editableMarkdown)
+        assertTrue(other.isEmpty())
+    }
+
+    @Test
     fun keepsTheParentTimestampWhenItsReplyPredatesIt() {
         val original = checkNotNull(appendSnsPost("", "topic", postTime))
         val note = DailyNoteBody("2026-11-23.md", original)
@@ -330,6 +386,43 @@ class SnsPostsTest {
         assertTrue(card.contains(
             """<time datetime="$POST_TIMESTAMP" data-epoch-second="${postTime.toEpochSecond()}"></time>""",
         ))
+    }
+
+    @Test
+    fun showsTheDailyNoteDateOnTaskAndSchedulePosts() {
+        val noteDate = "2026-11-25"
+        val markdownBodies = listOf(
+            "- [ ] 書類を提出",
+            "- [x] 書類を提出",
+            "12:00〜13:00 昼休み",
+            "- [ ] 書類を提出\n- 12:00 昼休み",
+        )
+        val cache = SnsPostCache()
+
+        for (markdown in markdownBodies) {
+            val note = DailyNoteBody("daily/$noteDate.md", "~~~$POST_INFO\n$markdown\n~~~")
+            val post = cache.posts(listOf(note)).single()
+            val header = cache.render(post).html.substringBefore("</header>")
+            val dueLabel = """<time class="post-due" datetime="$noteDate">$noteDate</time>"""
+
+            assertTrue(markdown, header.endsWith(dueLabel))
+            assertEquals(markdown, header.indexOf(dueLabel), header.lastIndexOf(dueLabel))
+        }
+    }
+
+    @Test
+    fun omitsTheDueDateForPlainPostsAndCodeExamples() {
+        val body = "~~~$POST_INFO\n普通の投稿\n~~~\n\n" +
+            "~~~$POST_INFO\n```\n- [ ] 書類を提出\n12:00 昼休み\n```\n~~~\n\n" +
+            "~~~$POST_INFO\n- 12:00 昼休み\n~~~"
+        val cache = SnsPostCache()
+        val posts = cache.posts(listOf(DailyNoteBody("daily/2026-11-25.md", body)))
+
+        assertEquals(3, posts.size)
+        assertEquals(1, posts.count { cache.render(it).html.contains("class=\"post-due\"") })
+        for (post in posts.filter { it.markdown != "- 12:00 昼休み\n" }) {
+            assertFalse(cache.render(post).html.contains("class=\"post-due\""))
+        }
     }
 
     @Test

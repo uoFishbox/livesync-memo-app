@@ -226,13 +226,14 @@ private fun VaultScreen(
                     toolbarSwipeModifier = toolbarSwipeModifier,
                 )
             },
-            snsTimeline = { jumpDate, onJumpHandled, onOpenNote, modifier ->
+            snsTimeline = { selectedDate, jumpDate, onJumpHandled, onOpenNote, modifier ->
                 snsState.SaveableStateProvider("timeline") {
                     SnsTimeline(
                         repository = model.repository,
                         connection = connection,
                         lifecycle = lifecycle,
                         loadingNotes = loadingNotes,
+                        selectedDate = selectedDate,
                         jumpDate = jumpDate,
                         onJumpHandled = onJumpHandled,
                         onToggleTask = model::toggleSnsTask,

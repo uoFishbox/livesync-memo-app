@@ -62,6 +62,8 @@ private const val MAX_ACTIVE_LINK_PREVIEWS = 4
 private data class TimelineSection(val html: String, val links: Set<HttpUrl>)
 
 private data class TimelineWindow(
+    val selectedDate: LocalDate,
+    val hasPriorityPosts: Boolean,
     val limit: Int,
     val posts: List<TimelineSection>,
     val dates: List<LocalDate>,
@@ -87,6 +89,7 @@ internal fun SnsTimeline(
     connection: VaultConnection,
     lifecycle: Lifecycle,
     loadingNotes: Boolean,
+    selectedDate: LocalDate,
     jumpDate: LocalDate?,
     onJumpHandled: (LocalDate) -> Unit,
     onToggleTask: (SnsTaskEdit) -> Unit,
@@ -97,6 +100,7 @@ internal fun SnsTimeline(
     modifier: Modifier = Modifier,
 ) {
     val dark = isSystemInDarkTheme()
+    val currentSelectedDate by rememberUpdatedState(selectedDate)
     var limit by rememberSaveable { mutableIntStateOf(POSTS_PER_PAGE) }
     var scrollPosition by rememberSaveable { mutableIntStateOf(0) }
     var postToDelete by remember(connection) { mutableStateOf<SnsPost?>(null) }
@@ -106,17 +110,27 @@ internal fun SnsTimeline(
         lifecycle.repeatOnLifecycle(Lifecycle.State.STARTED) {
             var parsedNotes: List<DailyNoteBody>? = null
             var threads = emptyList<SnsThread>()
+            var orderedDate: LocalDate? = null
+            var orderedThreads = emptyList<SnsThread>()
+            var priorityCount = 0
             repository.observeDailyNoteBodies(connection)
                 .conflate()
-                .combine(snapshotFlow { limit }) { notes, currentLimit ->
-                    if (notes !== parsedNotes) {
+                .combine(snapshotFlow { currentSelectedDate to limit }) { notes, (date, currentLimit) ->
+                    val notesChanged = notes !== parsedNotes
+                    if (notesChanged) {
                         threads = snsThreads(cache.posts(notes))
                         parsedNotes = notes
                     }
-                    val visibleThreads = threads.take(currentLimit)
+                    if (notesChanged || date != orderedDate) {
+                        val (priority, other) = cache.partitionThreads(threads, date)
+                        orderedThreads = priority + other
+                        priorityCount = priority.size
+                        orderedDate = date
+                    }
+                    val visibleThreads = orderedThreads.take(currentLimit)
                     val tasks = mutableMapOf<String, SnsTaskEdit>()
                     val postsByActionId = mutableMapOf<String, SnsPost>()
-                    val posts = visibleThreads.map { thread ->
+                    val posts = visibleThreads.mapIndexed { index, thread ->
                         val links = linkedSetOf<HttpUrl>()
                         fun render(post: SnsPost): String {
                             postsByActionId[post.actionId] = post
@@ -126,7 +140,11 @@ internal fun SnsTimeline(
                             return preview.html
                         }
                         val html = buildString {
-                            append("<section>").append(render(thread.post))
+                            append(if (index < priorityCount) "<section data-priority>" else "<section>")
+                            if (index == 0 && priorityCount > 0) {
+                                append("<h2 class=\"priority-heading\" data-date=\"$date\">この日の予定</h2>")
+                            }
+                            append(render(thread.post))
                             if (thread.replies.isNotEmpty()) {
                                 append("<div class=\"post-replies\">")
                                 for (reply in thread.replies) append(render(reply))
@@ -137,7 +155,16 @@ internal fun SnsTimeline(
                         TimelineSection(html, links)
                     }
                     val dates = visibleThreads.map { it.latestActivityAt.atZoneSameInstant(zone).toLocalDate() }
-                    TimelineWindow(currentLimit, posts, dates, tasks, postsByActionId, threads.size > currentLimit)
+                    TimelineWindow(
+                        selectedDate = date,
+                        hasPriorityPosts = priorityCount > 0,
+                        limit = currentLimit,
+                        posts = posts,
+                        dates = dates,
+                        tasks = tasks,
+                        postsByActionId = postsByActionId,
+                        hasMore = orderedThreads.size > currentLimit,
+                    )
                 }
                 .flowOn(Dispatchers.Default)
                 .collect { value = it }
@@ -145,22 +172,28 @@ internal fun SnsTimeline(
     }
 
     val window = timeline
-    val jump = if (window != null && jumpDate != null) {
-        snsJumpIndex(window.dates, jumpDate, hasMore = window.hasMore)?.let { TimelineJump(jumpDate, it) }
+    val selectedWindow = window?.takeIf { it.selectedDate == selectedDate }
+    val jump = if (selectedWindow != null && jumpDate != null) {
+        val index = if (selectedWindow.hasPriorityPosts) {
+            0
+        } else {
+            snsJumpIndex(selectedWindow.dates, jumpDate, hasMore = selectedWindow.hasMore)
+        }
+        index?.let { TimelineJump(jumpDate, it) }
     } else {
         null
     }
     val waitingForJump = jumpDate != null && jump == null
     val loadMore = {
-        if (window != null && window.limit == limit && window.hasMore) {
+        if (selectedWindow != null && selectedWindow.limit == limit && selectedWindow.hasMore) {
             limit = if (waitingForJump) limit * 2 else limit + POSTS_PER_PAGE
         }
     }
-    LaunchedEffect(window, jumpDate, loadingNotes) {
-        if (window == null) return@LaunchedEffect
-        if (jumpDate != null && waitingForJump && !window.hasMore && !loadingNotes) {
+    LaunchedEffect(selectedWindow, jumpDate, loadingNotes) {
+        if (selectedWindow == null) return@LaunchedEffect
+        if (jumpDate != null && waitingForJump && !selectedWindow.hasMore && !loadingNotes) {
             onJumpHandled(jumpDate)
-        } else if (waitingForJump || window.posts.isEmpty()) {
+        } else if (waitingForJump || selectedWindow.posts.isEmpty()) {
             loadMore()
         }
     }
@@ -474,16 +507,32 @@ private class TimelineView(
                     event.preventDefault();
                 };
                 const times = feed.querySelectorAll('time[data-epoch-second]');
+                const priorityDates = feed.querySelectorAll('section[data-priority] .post-header > time.post-due');
+                const priorityHeading = feed.querySelector('section[data-priority] > .priority-heading');
                 const refreshTimes = () => {
-                    const now = Math.floor(Date.now() / 1000);
+                    const now = new Date();
+                    const epochSecond = Math.floor(now.getTime() / 1000);
                     for (const time of times) {
-                        const minutes = Math.floor((now - Number(time.dataset.epochSecond)) / 60);
+                        const minutes = Math.floor((epochSecond - Number(time.dataset.epochSecond)) / 60);
                         let label;
                         if (minutes < 1) label = 'たった今';
                         else if (minutes < 60) label = minutes + '分前';
                         else if (minutes < 1440) label = Math.floor(minutes / 60) + '時間前';
                         else label = Math.floor(minutes / 1440) + '日前';
                         if (time.textContent !== label) time.textContent = label;
+                    }
+                    const today = [
+                        String(now.getFullYear()).padStart(4, '0'),
+                        String(now.getMonth() + 1).padStart(2, '0'),
+                        String(now.getDate()).padStart(2, '0'),
+                    ].join('-');
+                    for (const date of priorityDates) {
+                        const label = date.dateTime === today ? '今日' : date.dateTime;
+                        if (date.textContent !== label) date.textContent = label;
+                    }
+                    if (priorityHeading) {
+                        const label = priorityHeading.dataset.date === today ? '今日の予定' : 'この日の予定';
+                        if (priorityHeading.textContent !== label) priorityHeading.textContent = label;
                     }
                 };
                 refreshTimes();
@@ -649,8 +698,16 @@ private fun timelinePage(dark: Boolean): String = """
                   border-radius: 14px; margin-block-end: 8px; padding: 12px;
                   content-visibility: auto; contain-intrinsic-size: auto 120px; }
         .restoring article { content-visibility: visible; }
-        .post-header time { color: var(--muted); font-size: 13px; }
+        .priority-heading { margin: 0 0 8px; padding-block-start: 4px;
+                            color: var(--muted); font-size: 14px; font-weight: 600; }
+        main > section[data-priority] + section:not([data-priority]) {
+            border-block-start: 1px solid var(--border); margin-block-start: 12px; padding-block-start: 12px;
+        }
+        .post-header { display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 8px; }
+        .post-header time[data-epoch-second] { color: var(--muted); font-size: 13px; }
         .post-header > .post-note { text-decoration: none; }
+        .post-due { margin-inline-start: auto; padding: 1px 8px; border: 1px solid var(--border);
+                    border-radius: 999px; background: var(--code); font-size: 13px; font-weight: 600; }
         .post-actions { display: flex; align-items: center; }
         .post-menu { position: relative; margin-inline-start: auto; }
         article:has(.post-menu[open]) { content-visibility: visible; position: relative; z-index: 1; }
