@@ -44,6 +44,11 @@ internal class VaultOverviewData(
 ) {
     /** Days whose daily note lists at least one unchecked task, used by the calendar markers. */
     val taskDates: Set<LocalDate> = tasks.keys.mapNotNullTo(mutableSetOf()) { it.dailyNoteDate() }
+    val eventDates: Set<LocalDate> = buildSet {
+        for ((date, notes) in dates) {
+            if (notes.any { it.hasEvents }) add(date)
+        }
+    }
 }
 
 internal fun List<NoteSummary>.toVaultOverviewData(): VaultOverviewData {

@@ -19,6 +19,7 @@
     <string name="vault_calendar_jump_invalid_days">移動できる1以上の日数を入力してください</string>
     <string name="vault_calendar_today">今日</string>
     <string name="vault_calendar_has_tasks">タスクあり</string>
+    <string name="vault_calendar_has_events">予定あり</string>
     <string name="vault_timeline_untimed">時刻未指定</string>
     <string name="vault_timeline_event">予定</string>
     <string name="vault_timeline_task">タスク</string>

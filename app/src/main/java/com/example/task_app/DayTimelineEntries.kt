@@ -46,6 +46,9 @@ internal fun DailyNoteBody.toDayTimelineEntries(date: LocalDate): List<DayTimeli
     } + events()
 }
 
+internal fun hasTimelineEvents(body: String): Boolean =
+    timedEventLines(body, includeSnsPosts = true).isNotEmpty()
+
 private val eventListMarker = Regex("""^[-+*][ \t]+""")
 
 private fun DailyNoteBody.events(): List<DayTimelineEntry> {

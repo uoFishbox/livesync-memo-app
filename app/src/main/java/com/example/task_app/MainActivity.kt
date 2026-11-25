@@ -282,6 +282,7 @@ private fun VaultScreen(
                 composer = composer,
                 busy = model.busy,
                 taskDates = overview?.taskDates.orEmpty(),
+                eventDates = overview?.eventDates.orEmpty(),
                 onDateSelected = { date ->
                     model.selectSnsComposerDate(date, overview?.dates?.get(date)?.firstOrNull()?.path)
                 },

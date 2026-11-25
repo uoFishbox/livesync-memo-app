@@ -260,6 +260,7 @@ internal fun VaultOverview(
             calendar = { compact ->
                 VaultCalendar(
                     taskDates = overview?.taskDates.orEmpty(),
+                    eventDates = overview?.eventDates.orEmpty(),
                     selectedDate = selectedDate,
                     today = today,
                     busy = busy || openingTimeline,
@@ -499,8 +500,8 @@ private fun VaultOverviewPreviewContent(darkTheme: Boolean) {
             uploadStatus = UploadSyncStatus.Idle,
             readLastRemoteCheckAt = { 1795219200000L },
             overview = listOf(
-                NoteSummary("Daily/2026-11-21.md", taskTitles = "来週の予定を確認する"),
-                NoteSummary("Daily/2026-11-20.md"),
+                NoteSummary("Daily/2026-11-21.md", taskTitles = "来週の予定を確認する", hasEvents = true),
+                NoteSummary("Daily/2026-11-20.md", hasEvents = true),
                 NoteSummary(
                     "Daily/2026-11-19.md",
                     hasDraft = true,

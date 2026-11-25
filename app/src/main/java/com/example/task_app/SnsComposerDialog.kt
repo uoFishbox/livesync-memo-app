@@ -52,6 +52,7 @@ internal fun SnsComposerDialog(
     composer: SnsComposerState,
     busy: Boolean,
     taskDates: Set<LocalDate>,
+    eventDates: Set<LocalDate>,
     onDateSelected: (LocalDate) -> Unit,
     onBodyChange: (String) -> Unit,
     onDismiss: () -> Unit,
@@ -218,6 +219,7 @@ internal fun SnsComposerDialog(
                     calendar = { compact ->
                         VaultCalendar(
                             taskDates = taskDates,
+                            eventDates = eventDates,
                             selectedDate = composer.date,
                             today = today,
                             busy = !canEdit,

@@ -33,7 +33,10 @@ internal class VaultSync private constructor(context: Context) {
     val settings = VaultSettings(context)
     val client = VaultClient(context)
     private val database = Room.databaseBuilder(context, NoteDatabase::class.java, "vault-notes")
-        .addMigrations(noteDatabaseMigration1To3, noteDatabaseMigration2To3, noteDatabaseMigration3To4, noteDatabaseMigration4To5)
+        .addMigrations(
+            noteDatabaseMigration1To3, noteDatabaseMigration2To3, noteDatabaseMigration3To4,
+            noteDatabaseMigration4To5, noteDatabaseMigration5To6,
+        )
         .build()
     val repository = NoteRepository(database, client)
     val reminders = TaskReminders(context, settings, database)

@@ -27,6 +27,7 @@ data class Note(
     val issue: String? = null,
     val remoteDocumentId: String? = null,
     @androidx.room.ColumnInfo(defaultValue = "''") val taskTitles: String = "",
+    @androidx.room.ColumnInfo(defaultValue = "0") val hasEvents: Boolean = false,
 ) {
     val body: String get() = draft ?: remoteBody.orEmpty()
 }
@@ -39,6 +40,7 @@ data class NoteSummary(
     val taskTitles: String = "",
     val draftId: String? = null,
     val remoteRevision: String? = null,
+    val hasEvents: Boolean = false,
 )
 
 data class DailyNoteBody(
@@ -57,7 +59,7 @@ interface NoteDao {
         SELECT path,
             draft IS NOT NULL AS hasDraft,
             (draftId IS NOT NULL AND issue IS NULL) AS isPendingUpload,
-            issue, taskTitles, draftId, remoteRevision
+            issue, taskTitles, draftId, remoteRevision, hasEvents
         FROM Note
         WHERE scope = :scope AND substr(path, 1, length(:prefix)) = :prefix
         ORDER BY path
@@ -104,9 +106,9 @@ interface NoteDao {
 
     @Upsert suspend fun upsertIndexed(note: Note)
 
-    suspend fun insertIfAbsent(note: Note): Long = insertIndexed(note.copy(taskTitles = extractTaskTitles(note.body)))
+    suspend fun insertIfAbsent(note: Note): Long = insertIndexed(note.withContentIndex())
 
-    suspend fun save(note: Note) = upsertIndexed(note.copy(taskTitles = extractTaskTitles(note.body)))
+    suspend fun save(note: Note) = upsertIndexed(note.withContentIndex())
 
     @Query("DELETE FROM Note WHERE scope = :scope AND path = :path")
     suspend fun remove(scope: String, path: String)
@@ -177,7 +179,28 @@ internal val noteDatabaseMigration4To5 = object : Migration(4, 5) {
     }
 }
 
-@Database(entities = [Note::class, SyncCursor::class], version = 5, exportSchema = false)
+private fun Note.withContentIndex(): Note {
+    val body = body
+    return copy(
+        taskTitles = extractTaskTitles(body),
+        hasEvents = path.dailyNoteDate() != null && hasTimelineEvents(body),
+    )
+}
+
+internal val noteDatabaseMigration5To6 = object : Migration(5, 6) {
+    override fun migrate(db: SupportSQLiteDatabase) {
+        db.execSQL("ALTER TABLE Note ADD COLUMN hasEvents INTEGER NOT NULL DEFAULT 0")
+        db.query("SELECT rowid, path, COALESCE(draft, remoteBody, '') FROM Note ORDER BY rowid").use { rows ->
+            while (rows.moveToNext()) {
+                if (rows.getString(1).dailyNoteDate() != null && hasTimelineEvents(rows.getString(2))) {
+                    db.execSQL("UPDATE Note SET hasEvents = 1 WHERE rowid = ?", arrayOf(rows.getLong(0)))
+                }
+            }
+        }
+    }
+}
+
+@Database(entities = [Note::class, SyncCursor::class], version = 6, exportSchema = false)
 abstract class NoteDatabase : RoomDatabase() {
     abstract fun notes(): NoteDao
 }

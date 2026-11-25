@@ -2,6 +2,7 @@ package com.example.task_app
 
 
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
@@ -9,6 +10,7 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
@@ -89,14 +91,12 @@ private const val CalendarWeekdayLabelAlpha = 0.7f
 // The selected day is a filled circle around the number instead of a tinted cell.
 private val CalendarDayNumberSize = 32.dp
 
-// The task marker sits under the day number. Every cell reserves its space so the numbers of a row
-// keep a shared baseline whether or not the day has tasks. It is a filled dot, so it stays a pixel
-// smaller than the outlined marker it replaces.
-private val CalendarTaskMarkerSize = 5.dp
-private val CalendarTaskMarkerGap = 2.dp
+// Every day reserves the same marker height so the day numbers share a baseline.
+private val CalendarDayMarkerSize = 5.dp
+private val CalendarDayMarkerTopGap = 2.dp
+private val CalendarDayMarkerSpacing = 3.dp
 
-// The day content is lifted off the bottom of its row, so the task dot keeps a readable gap from the
-// week boundary instead of touching it.
+// Keep the markers away from the bottom of the week row.
 private val CalendarDayBottomInset = 4.dp
 private val calendarWeekdayLabels = (listOf(DayOfWeek.SUNDAY) + DayOfWeek.entries.take(6))
     .map { it.getDisplayName(TextStyle.SHORT, Locale.JAPANESE) }
@@ -104,6 +104,7 @@ private val calendarWeekdayLabels = (listOf(DayOfWeek.SUNDAY) + DayOfWeek.entrie
 @Composable
 internal fun VaultCalendar(
     taskDates: Set<LocalDate>,
+    eventDates: Set<LocalDate>,
     selectedDate: LocalDate,
     today: LocalDate,
     busy: Boolean,
@@ -157,6 +158,7 @@ internal fun VaultCalendar(
                                 date = date,
                                 today = date == today,
                                 hasTasks = date in taskDates,
+                                hasEvents = date in eventDates,
                                 isSelected = date == selectedDate,
                                 enabled = interactive,
                                 showWeekday = true,
@@ -192,6 +194,7 @@ internal fun VaultCalendar(
                     month = calendarMonthAt(monthPage),
                     today = today,
                     taskDates = taskDates,
+                    eventDates = eventDates,
                     selectedDate = selectedDate,
                     daysEnabled = interactive,
                 ) { date ->
@@ -445,6 +448,7 @@ private fun CalendarMonth(
     month: YearMonth,
     today: LocalDate,
     taskDates: Set<LocalDate>,
+    eventDates: Set<LocalDate>,
     selectedDate: LocalDate,
     daysEnabled: Boolean,
     onSelect: (LocalDate) -> Unit,
@@ -478,6 +482,7 @@ private fun CalendarMonth(
                                 date = date,
                                 today = date == today,
                                 hasTasks = date in taskDates,
+                                hasEvents = date in eventDates,
                                 isSelected = date == selectedDate,
                                 enabled = daysEnabled,
                                 onClick = { onSelect(date) },
@@ -495,6 +500,7 @@ private fun CalendarDay(
     date: LocalDate,
     today: Boolean,
     hasTasks: Boolean,
+    hasEvents: Boolean,
     isSelected: Boolean,
     enabled: Boolean,
     showWeekday: Boolean = false,
@@ -507,8 +513,9 @@ private fun CalendarDay(
     val interactionSource = remember { MutableInteractionSource() }
     val todayLabel = if (today) stringResource(R.string.vault_calendar_today) else null
     val tasksLabel = if (hasTasks) stringResource(R.string.vault_calendar_has_tasks) else null
+    val eventsLabel = if (hasEvents) stringResource(R.string.vault_calendar_has_events) else null
     val dateLabel = calendarDateLabel(date)
-    val stateLabels = listOfNotNull(todayLabel, tasksLabel)
+    val stateLabels = listOfNotNull(todayLabel, tasksLabel, eventsLabel)
     // Only the selected day is filled, and it is a circle around the number rather than the whole
     // cell, so the ruled grid lines stay visible while a day is highlighted.
     val selection = if (isSelected) {
@@ -521,13 +528,7 @@ private fun CalendarDay(
         today -> colors.primary
         else -> colors.onSurface
     }
-    // The marker under the day number is a filled dot in the same color as the day number, so it
-    // follows the selected/today emphasis of the cell. A selected day draws it outside the circle.
-    val taskMarker = if (hasTasks) {
-        Modifier.clip(CircleShape).background(if (isSelected) colors.primary else contentColor)
-    } else {
-        Modifier
-    }
+    val markerColor = if (isSelected) colors.primary else contentColor
     Column(
         modifier = Modifier
             .fillMaxWidth()
@@ -568,12 +569,23 @@ private fun CalendarDay(
                 textAlign = TextAlign.Center,
             )
         }
-        Box(
+        Row(
             modifier = Modifier
-                .padding(top = CalendarTaskMarkerGap)
-                .size(CalendarTaskMarkerSize)
-                .then(taskMarker),
-        )
+                .padding(top = CalendarDayMarkerTopGap)
+                .height(CalendarDayMarkerSize),
+            horizontalArrangement = Arrangement.spacedBy(CalendarDayMarkerSpacing),
+        ) {
+            if (hasTasks) {
+                Box(
+                    Modifier.size(CalendarDayMarkerSize).border(1.dp, markerColor, CircleShape),
+                )
+            }
+            if (hasEvents) {
+                Box(
+                    Modifier.size(CalendarDayMarkerSize).background(markerColor, CircleShape),
+                )
+            }
+        }
     }
 }
 

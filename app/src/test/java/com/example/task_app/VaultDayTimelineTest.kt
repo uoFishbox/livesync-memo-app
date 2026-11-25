@@ -48,6 +48,28 @@ class VaultDayTimelineTest {
     }
 
     @Test
+    fun calendarMarksTaskAndEventDatesIndependently() {
+        val eventOnly = date.minusDays(1)
+        val taskOnly = date.minusDays(2)
+        val empty = date.minusDays(3)
+        val notes = listOf(
+            NoteSummary(path, taskTitles = "08:00 洗濯する"),
+            NoteSummary("Other/$date.md", hasEvents = hasTimelineEvents("09:00 講義")),
+            NoteSummary("Daily/$eventOnly.md", hasEvents = hasTimelineEvents("- ０９：００ 会議")),
+            NoteSummary(
+                "Daily/$taskOnly.md",
+                taskTitles = "08:00 準備",
+                hasEvents = hasTimelineEvents("- [ ] 08:00 準備"),
+            ),
+            NoteSummary("Daily/$empty.md", hasEvents = hasTimelineEvents("```text\n09:00 code\n```")),
+        )
+
+        val overview = notes.toVaultOverviewData()
+        assertEquals(setOf(date, taskOnly), overview.taskDates)
+        assertEquals(setOf(date, eventOnly), overview.eventDates)
+    }
+
+    @Test
     fun anEventRevealsItsOwnSourceLineAndRejectsAChangedLine() {
         val body = "09:00 会議\r\n\r\n09:00 会議  \n"
         val events = DailyNoteBody(path, body).toDayTimelineEntries(date)
