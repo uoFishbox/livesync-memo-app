@@ -28,7 +28,7 @@ internal class VaultNavigationState(initialSelection: VaultSelection) {
         private set
     var editorReset by mutableIntStateOf(0)
         private set
-    var taskToReveal by mutableStateOf<TaskLocation?>(null)
+    var taskToReveal by mutableStateOf<NoteLineLocation?>(null)
         private set
     var openingTimeline by mutableStateOf(false)
         private set
@@ -156,9 +156,9 @@ internal class VaultNavigationState(initialSelection: VaultSelection) {
         taskToReveal = null
     }
 
-    fun openTask(task: TaskLocation, save: SaveBeforeNavigation, onOpened: () -> Unit) = leaveNote(save) {
-        openNote(task.path, returnToSns = false)
-        taskToReveal = task
+    fun openNoteLine(line: NoteLineLocation, save: SaveBeforeNavigation, onOpened: () -> Unit) = leaveNote(save) {
+        openNote(line.path, returnToSns = false)
+        taskToReveal = line
         onOpened()
     }
 

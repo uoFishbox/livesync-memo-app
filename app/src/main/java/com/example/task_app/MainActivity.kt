@@ -264,6 +264,16 @@ private fun VaultScreen(
             },
             onSettings = { model.showSettings(true) },
             onCompleteTask = model::completeTask,
+            dayTimelineEntries = { date ->
+                key(date, connection) {
+                    val entries by produceState<List<DayTimelineEntry>?>(null, model, lifecycle) {
+                        lifecycle.repeatOnLifecycle(Lifecycle.State.STARTED) {
+                            model.repository.observeDayTimeline(connection, date).collect { value = it }
+                        }
+                    }
+                    entries
+                }
+            },
             requestedTask = requestedTask,
             onNoteRequestHandled = onNoteRequestHandled,
         )

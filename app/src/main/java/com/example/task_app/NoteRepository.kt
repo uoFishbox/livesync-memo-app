@@ -113,6 +113,12 @@ internal class NoteRepository(private val database: NoteDatabase, private val cl
     fun observeDailyNoteBodies(connection: VaultConnection) =
         dao.observeDailyNoteBodies(connection.scope, connection.directoryPrefix).distinctUntilChanged()
 
+    fun observeDayTimeline(connection: VaultConnection, date: LocalDate) =
+        dao.observeDailyNoteBodiesForDay(connection.scope, connection.directoryPrefix, "$date.md")
+            .distinctUntilChanged()
+            .map { notes -> notes.flatMap { it.toDayTimelineEntries(date) } }
+            .flowOn(Dispatchers.Default)
+
     fun note(connection: VaultConnection, path: String) = dao.observeNote(connection.scope, path)
 
     suspend fun createDailyNote(connection: VaultConnection, path: String, body: String = ""): Boolean {

@@ -82,7 +82,7 @@ internal fun VaultOverview(
         path: String?,
         reset: Int,
         newNote: NewNoteActions?,
-        taskToReveal: TaskLocation?,
+        taskToReveal: NoteLineLocation?,
         toolbarSwipeModifier: Modifier,
     ) -> Unit,
     snsTimeline: @Composable (LocalDate?, (LocalDate) -> Unit, (String) -> Unit, Modifier) -> Unit,
@@ -95,6 +95,7 @@ internal fun VaultOverview(
     onCreateItem: (LocalDate, Boolean) -> Unit,
     onSettings: () -> Unit,
     onCompleteTask: (String, NoteTaskList, Int) -> Unit,
+    dayTimelineEntries: @Composable (LocalDate) -> List<DayTimelineEntry>?,
     currentDate: () -> LocalDate = LocalDate::now,
     requestedTask: TaskLocation? = null,
     onNoteRequestHandled: () -> Unit = {},
@@ -163,7 +164,7 @@ internal fun VaultOverview(
         onCompleteTask = onCompleteTask,
         requestedTask = requestedTask,
         onNoteRequestHandled = onNoteRequestHandled,
-        onOpenTask = { task, onOpened -> navigation.openTask(task, onLeave, onOpened) },
+        onOpenTask = { task, onOpened -> navigation.openNoteLine(task, onLeave, onOpened) },
     ) { modifier, openDrawer ->
         val openTasks = {
             onClearEditorFocus()
@@ -270,15 +271,15 @@ internal fun VaultOverview(
                 )
             },
             timeline = {
+                val entries = dayTimelineEntries(selectedDate)
                 VaultDayTimeline(
                     date = selectedDate,
-                    notes = overview?.dates?.get(selectedDate).orEmpty(),
-                    tasks = overview?.tasks.orEmpty(),
-                    loading = loadingNotes,
+                    entries = entries.orEmpty(),
+                    loading = loadingNotes || entries == null,
                     busy = busy,
                     editedPath = editedPath,
                     onCompleteTask = onCompleteTask,
-                    onOpenTask = { task -> navigation.openTask(task, onLeave) {} },
+                    onOpenItem = { line -> navigation.openNoteLine(line, onLeave) {} },
                 )
             },
             toolbar = toolbar,
@@ -535,6 +536,7 @@ private fun VaultOverviewPreviewContent(darkTheme: Boolean) {
             onCreateItem = { _, _ -> },
             onSettings = {},
             onCompleteTask = { _, _, _ -> },
+            dayTimelineEntries = { emptyList() },
             currentDate = { LocalDate.of(2026, 11, 21) },
         )
     }

@@ -35,7 +35,7 @@ private val previewExtensions = listOf(
     TablesExtension.create(),
     TaskListItemsExtension.create(),
 )
-private val markdownParser = Parser.builder()
+internal val markdownParser = Parser.builder()
     .extensions(previewExtensions)
     .includeSourceSpans(IncludeSourceSpans.BLOCKS)
     .build()
@@ -468,17 +468,23 @@ private fun parseSnsReply(match: MatchResult): SnsReply? {
     }
 }
 
+internal data class SnsPostTime(val text: String, val dateTime: OffsetDateTime)
+
+internal fun FencedCodeBlock.snsPostTime(): SnsPostTime? {
+    if (closingFenceLength == null || literal.isBlank()) return null
+    val timestamp = postFenceInfo.matchEntire(info)?.groupValues?.get(1) ?: return null
+    return try {
+        SnsPostTime(timestamp, OffsetDateTime.parse(timestamp))
+    } catch (_: DateTimeParseException) {
+        null
+    }
+}
+
 private fun postsIn(note: DailyNoteBody): List<SnsPost> = buildList {
     val source = SnsNoteSource(note)
     markdownParser.parse(note.body).accept(object : AbstractVisitor() {
         override fun visit(block: FencedCodeBlock) {
-            if (block.closingFenceLength == null || block.literal.isBlank()) return
-            val timestamp = postFenceInfo.matchEntire(block.info)?.groupValues?.get(1) ?: return
-            val publishedAt = try {
-                OffsetDateTime.parse(timestamp)
-            } catch (_: DateTimeParseException) {
-                return
-            }
+            val (timestamp, publishedAt) = block.snsPostTime() ?: return
             val reply = replyHeader.find(block.literal)?.let(::parseSnsReply)
             val markdown = block.literal.removePrefix(reply?.header.orEmpty())
             if (markdown.isBlank()) return

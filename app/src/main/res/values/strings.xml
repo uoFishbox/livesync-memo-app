@@ -19,7 +19,11 @@
     <string name="vault_calendar_jump_invalid_days">移動できる1以上の日数を入力してください</string>
     <string name="vault_calendar_today">今日</string>
     <string name="vault_calendar_has_tasks">タスクあり</string>
-    <string name="vault_timeline_all_day">終日</string>
+    <string name="vault_timeline_untimed">時刻未指定</string>
+    <string name="vault_timeline_event">予定</string>
+    <string name="vault_timeline_task">タスク</string>
+    <string name="vault_timeline_empty">この日の予定とタスクはありません</string>
+    <string name="vault_timeline_loading">予定とタスクを読み込み中</string>
     <string name="vault_calendar_create">ノートを作成</string>
     <string name="vault_calendar_create_error">デイリーノートを作成できませんでした。</string>
     <string name="vault_sns_mode">SNSモード</string>

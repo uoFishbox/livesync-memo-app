@@ -35,8 +35,8 @@ class MarkdownTasksTest {
     @Test
     fun findsTheExactDuplicateTaskLineAcrossMixedLineEndings() {
         val body = "Title\r\n\r\n- [ ] same\n- [x] done\r  -\t[ ] same  \r\n- [ ] other"
-        assertEquals(MarkdownTaskLine(5, "  -\t[ ] same  "), findMarkdownTaskLine(body, 1, "same"))
-        assertEquals(MarkdownTaskLine(3, "- [ ] same"), findMarkdownTaskLine(body, 0, "same"))
+        assertEquals(MarkdownSourceLine(5, "  -\t[ ] same  "), findMarkdownTaskLine(body, 1, "same"))
+        assertEquals(MarkdownSourceLine(3, "- [ ] same"), findMarkdownTaskLine(body, 0, "same"))
         assertEquals(null, findMarkdownTaskLine(body, 2, "same"))
         assertEquals(null, findMarkdownTaskLine(body, -1, "same"))
     }

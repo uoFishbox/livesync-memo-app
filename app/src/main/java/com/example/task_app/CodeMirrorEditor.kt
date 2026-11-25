@@ -143,7 +143,7 @@ internal fun CodeMirrorEditor(
     onEdit: (Note?, String, String) -> Unit,
     editorFocus: EditorFocus,
     editorInput: EditorInput,
-    taskToReveal: TaskLocation?,
+    taskToReveal: NoteLineLocation?,
     modifier: Modifier = Modifier,
     toolbarSwipeModifier: Modifier,
     // Replaces the editor and its toolbar, e.g. for a conflicting or a removed note.
@@ -381,8 +381,8 @@ internal class NoteEditorWebView(
     private var requestedDocument: EditorDocument? = null
     private var requestedNote: Note? = null
     private var requestedEditedBody: String? = null
-    private var requestedTask: TaskLocation? = null
-    private var revealedTask: TaskLocation? = null
+    private var requestedTask: NoteLineLocation? = null
+    private var revealedTask: NoteLineLocation? = null
     private var offered: Snapshot? = null
     private var displayed: Snapshot? = null
     private var version = 0
@@ -459,7 +459,7 @@ internal class NoteEditorWebView(
         savedNote: Note?,
         hidden: Boolean,
         noNote: Boolean,
-        taskToReveal: TaskLocation?,
+        taskToReveal: NoteLineLocation?,
     ) {
         // The note of the previous day never stays behind while the selected day has none.
         this.hidden = hidden || noNote
@@ -629,7 +629,7 @@ internal class NoteEditorWebView(
             pending.isNotEmpty() || !isCurrentEditor(snapshot)
         ) return
 
-        val line = findMarkdownTaskLine(snapshot.body, task.index, task.sourceText)
+        val line = task.findLine(snapshot.body)
         val number = line?.number ?: 0
         val text = JSONObject.quote(line?.text.orEmpty())
         revealedTask = task

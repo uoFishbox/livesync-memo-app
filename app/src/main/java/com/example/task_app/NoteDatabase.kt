@@ -82,6 +82,14 @@ interface NoteDao {
     """)
     fun observeDailyNoteBodies(scope: String, prefix: String): Flow<List<DailyNoteBody>>
 
+    @Query("""
+        SELECT path, COALESCE(draft, remoteBody, '') AS body, draftId, remoteRevision FROM Note
+        WHERE scope = :scope AND substr(path, 1, length(:prefix)) = :prefix
+            AND (path = :name OR substr(path, -14) = '/' || :name)
+        ORDER BY path
+    """)
+    fun observeDailyNoteBodiesForDay(scope: String, prefix: String, name: String): Flow<List<DailyNoteBody>>
+
     @Query("SELECT * FROM Note WHERE scope = :scope AND remoteDocumentId = :id")
     suspend fun findByDocumentId(scope: String, id: String): Note?
 

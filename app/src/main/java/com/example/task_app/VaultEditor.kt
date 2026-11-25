@@ -30,7 +30,7 @@ internal fun VaultEditor(
     loading: Boolean,
     model: VaultViewModel,
     newNote: NewNoteActions?,
-    taskToReveal: TaskLocation?,
+    taskToReveal: NoteLineLocation?,
     editorFocus: EditorFocus,
     editorInput: EditorInput,
     toolbarSwipeModifier: Modifier,
